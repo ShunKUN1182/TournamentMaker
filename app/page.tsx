@@ -1,69 +1,174 @@
-import Image from "next/image";
+"use client";
+
+import { useMemo, useState } from "react";
+import styles from "./page.module.css";
+import {
+  createTournament,
+  openingPosition,
+  recalculate,
+  roundName,
+  roundsFor,
+  setWinner,
+  type Match,
+  type MatchSection,
+  type Tournament,
+  type TournamentFormat,
+} from "@/lib/tournament";
+
+type Step = "setup" | "teams" | "bracket";
+const formatNames: Record<TournamentFormat, string> = {
+  single: "シングルエリミネーション",
+  double: "ダブルエリミネーション",
+};
 
 export default function Home() {
-  return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
+  const [step, setStep] = useState<Step>("setup");
+  const [count, setCount] = useState(8);
+  const [format, setFormat] = useState<TournamentFormat>("single");
+  const [names, setNames] = useState<string[]>(Array.from({ length: 8 }, (_, i) => "チーム" + (i + 1)));
+  const [errors, setErrors] = useState<number[]>([]);
+  const [tournament, setTournament] = useState<Tournament | null>(null);
+
+  const updateCount = (value: number) => {
+    setCount(value);
+    setNames((current) => Array.from({ length: value }, (_, i) => current[i] ?? "チーム" + (i + 1)));
+  };
+  const create = () => {
+    const invalid = names.slice(0, count).flatMap((name, index) => name.trim() ? [] : [index]);
+    setErrors(invalid);
+    if (invalid.length) return;
+    setTournament(recalculate(createTournament(names.slice(0, count), format), {}));
+    setStep("bracket");
+  };
+  const restart = () => { setTournament(null); setStep("setup"); setErrors([]); };
+
+  if (step === "bracket" && tournament) {
+    const setMatchWinner = (id: string, teamId: string) => setTournament(setWinner(tournament, id, teamId));
+    return (
+      <main className={styles.shell}>
+        <Header />
+        <section className={styles.bracketHeading}>
+          <div><p className={styles.eyebrow}>TOURNAMENT</p><h1>トーナメント表</h1><p className={styles.summary}>{formatNames[tournament.format]}　/　{tournament.teams.length}チーム</p></div>
+          <button className={styles.secondaryButton} onClick={restart}>最初からやり直す</button>
+        </section>
+        <Champion tournament={tournament} />
+        {tournament.format === "single" ? (
+          <BracketSection title="トーナメント" section="single" tournament={tournament} onWinner={setMatchWinner} />
+        ) : (
+          <>
+            <BracketSection title="Winners Bracket（勝者側）" section="winners" tournament={tournament} onWinner={setMatchWinner} />
+            <BracketSection title="Losers Bracket（敗者側）" section="losers" tournament={tournament} onWinner={setMatchWinner} />
+            <BracketSection title="Grand Final（1試合）" section="final" tournament={tournament} onWinner={setMatchWinner} />
+          </>
+        )}
+        <p className={styles.help}>チーム名を選ぶと勝者を確定できます。確定後も、同じ試合で勝者を選び直せます。</p>
       </main>
-    </div>
+    );
+  }
+
+  return (
+    <main className={styles.shell}>
+      <Header />
+      {step === "setup" ? (
+        <section className={styles.formSection}>
+          <p className={styles.eyebrow}>SETUP / 01</p><h1>大会を設定</h1>
+          <label className={styles.fieldLabel} htmlFor="team-count">参加チーム数</label>
+          <select id="team-count" className={styles.select} value={count} onChange={(event) => updateCount(Number(event.target.value))}>
+            {Array.from({ length: 13 }, (_, i) => i + 4).map((n) => <option key={n} value={n}>{n}チーム</option>)}
+          </select>
+          <fieldset className={styles.formatFieldset}>
+            <legend className={styles.fieldLabel}>トーナメント形式</legend>
+            {(["single", "double"] as const).map((value) => (
+              <label className={styles.radioRow} key={value}>
+                <input type="radio" name="format" value={value} checked={format === value} onChange={() => setFormat(value)} />
+                <span><strong>{formatNames[value]}</strong><small>{value === "single" ? "1敗で敗退します。" : "2敗で敗退します。決勝は1試合です。"}</small></span>
+              </label>
+            ))}
+          </fieldset>
+          <button className={styles.primaryButton} onClick={() => setStep("teams")}>チーム名を入力する</button>
+        </section>
+      ) : (
+        <section className={styles.formSection}>
+          <p className={styles.eyebrow}>TEAMS / 02</p><h1>チーム名を入力</h1>
+          <p className={styles.intro}>入力番号はシード順です。初戦の位置を確認できます。BYEがある場合は標準シード配置で上位シードから不戦勝になります。</p>
+          <div className={styles.teamList}>
+            {names.slice(0, count).map((name, index) => (
+              <label className={styles.teamRow + (errors.includes(index) ? " " + styles.invalid : "")} key={index}>
+                <span className={styles.teamNumber}>{String(index + 1).padStart(2, "0")}</span>
+                <input value={name} aria-label={"チーム" + (index + 1) + "の名前"} aria-invalid={errors.includes(index)}
+                  onChange={(event) => setNames((current) => current.map((item, i) => i === index ? event.target.value : item))}
+                  placeholder={"チーム" + (index + 1)} />
+                <span className={styles.position}>{openingPosition(count, index + 1)}</span>
+                {errors.includes(index) && <small className={styles.error}>チーム名を入力してください</small>}
+              </label>
+            ))}
+          </div>
+          <div className={styles.actions}>
+            <button className={styles.secondaryButton} onClick={() => setStep("setup")}>設定に戻る</button>
+            <button className={styles.primaryButton} onClick={create}>トーナメント表を生成</button>
+          </div>
+        </section>
+      )}
+    </main>
   );
+}
+
+function Header() {
+  return <header className={styles.header}><a href="/" className={styles.brand}>Tournament Maker</a><span>大会運営ツール</span></header>;
+}
+
+function Champion({ tournament }: { tournament: Tournament }) {
+  const final = tournament.matches.find((match) => match.section === "final") ??
+    tournament.matches.find((match) => match.section === "single" && match.round === Math.max(...tournament.matches.map((item) => item.round)));
+  const winner = final && final.teamA?.id === final.winnerId ? final.teamA : final && final.teamB?.id === final.winnerId ? final.teamB : null;
+  return <section className={styles.champion} aria-live="polite"><span>優勝</span><strong>{winner?.name ?? "未確定"}</strong></section>;
+}
+
+function BracketSection({ title, section, tournament, onWinner }: {
+  title: string; section: MatchSection; tournament: Tournament; onWinner: (matchId: string, teamId: string) => void;
+}) {
+  const rounds = useMemo(() => roundsFor(tournament, section), [tournament, section]);
+  const losses = useMemo(() => {
+    const totals: Record<string, number> = {};
+    for (const match of tournament.matches) {
+      if (match.section === "final" || !match.winnerId || !match.teamA || !match.teamB) continue;
+      const loserId = match.teamA.id === match.winnerId ? match.teamB.id : match.teamA.id;
+      totals[loserId] = (totals[loserId] ?? 0) + 1;
+    }
+    return totals;
+  }, [tournament]);
+  if (!rounds.length) return null;
+  return (
+    <section className={styles.bracketSection}>
+      <h2>{title}</h2>
+      <div className={styles.bracketScroll}><div className={styles.rounds}>
+        {rounds.map((matches, index) => (
+          <div className={styles.round} key={section + "-" + index}>
+            <h3>{roundName(section, index, rounds.length)}</h3>
+            <div className={styles.matchList}>{matches.map((match) => <MatchCard key={match.id} match={match} losses={losses} showLosses={tournament.format === "double"} onWinner={onWinner} />)}</div>
+          </div>
+        ))}
+      </div></div>
+    </section>
+  );
+}
+
+function MatchCard({ match, losses, showLosses, onWinner }: { match: Match; losses: Record<string, number>; showLosses: boolean; onWinner: (matchId: string, teamId: string) => void }) {
+  if (match.bye && !match.teamA && !match.teamB) return null;
+  const ready = Boolean(match.teamA && match.teamB);
+  const pending = !ready && !match.bye && !match.winnerId;
+  return (
+    <article className={styles.match}>
+      <div className={styles.matchLabel}>{match.label}{match.bye && <span>BYE</span>}</div>
+      <TeamSlot team={match.teamA} winner={match.winnerId} ready={ready} losses={losses} showLosses={showLosses} bye={match.bye} onClick={() => match.teamA && onWinner(match.id, match.teamA.id)} />
+      <TeamSlot team={match.teamB} winner={match.winnerId} ready={ready} losses={losses} showLosses={showLosses} bye={match.bye} onClick={() => match.teamB && onWinner(match.id, match.teamB.id)} />
+      <div className={styles.matchState}>{match.bye ? "不戦勝" : match.winnerId ? "確定・変更可" : pending ? "対戦相手確定待ち" : "未確定"}</div>
+    </article>
+  );
+}
+
+function TeamSlot({ team, winner, ready, losses, showLosses, bye, onClick }: { team: Match["teamA"]; winner: string | null; ready: boolean; losses: Record<string, number>; showLosses: boolean; bye: boolean; onClick: () => void }) {
+  if (!team) return <div className={styles.emptySlot}>{bye ? "BYE" : "未確定"}</div>;
+  const isWinner = winner === team.id;
+  return <button className={styles.teamSlot + (isWinner ? " " + styles.winner : "") + (winner && !isWinner ? " " + styles.loser : "")} onClick={onClick} disabled={!ready}>{team.name}<span>{isWinner ? "勝者" : showLosses ? "敗北 " + (losses[team.id] ?? 0) : ""}</span></button>;
 }
