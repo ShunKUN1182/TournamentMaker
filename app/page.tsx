@@ -17,6 +17,7 @@ import {
 } from "@/lib/tournament";
 
 type Step = "setup" | "teams" | "bracket";
+const TOURNAMENT_STORAGE_KEY = "tournament-maker-current-tournament";
 const formatNames: Record<TournamentFormat, string> = {
   single: "シングルエリミネーション",
   double: "ダブルエリミネーション",
@@ -29,6 +30,43 @@ export default function Home() {
   const [names, setNames] = useState<string[]>(Array.from({ length: 8 }, (_, i) => "チーム" + (i + 1)));
   const [errors, setErrors] = useState<number[]>([]);
   const [tournament, setTournament] = useState<Tournament | null>(null);
+  const [storageReady, setStorageReady] = useState(false);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(TOURNAMENT_STORAGE_KEY);
+      if (saved) {
+        const parsed: unknown = JSON.parse(saved);
+        if (isTournament(parsed)) {
+          setTournament(parsed);
+          setCount(parsed.teams.length);
+          setNames(parsed.teams.map((team) => team.name));
+          setFormat(parsed.format);
+          setStep("bracket");
+        } else {
+          window.localStorage.removeItem(TOURNAMENT_STORAGE_KEY);
+        }
+      }
+    } catch {
+      try {
+        window.localStorage.removeItem(TOURNAMENT_STORAGE_KEY);
+      } catch {
+        // Storage can be disabled by the browser; start with a fresh setup.
+      }
+    } finally {
+      setStorageReady(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!storageReady) return;
+    try {
+      if (tournament) window.localStorage.setItem(TOURNAMENT_STORAGE_KEY, JSON.stringify(tournament));
+      else window.localStorage.removeItem(TOURNAMENT_STORAGE_KEY);
+    } catch {
+      // The tournament remains usable for this session if storage is unavailable.
+    }
+  }, [storageReady, tournament]);
 
   const updateCount = (value: number) => {
     setCount(value);
@@ -41,7 +79,16 @@ export default function Home() {
     setTournament(recalculate(createTournament(names.slice(0, count), format), {}));
     setStep("bracket");
   };
-  const restart = () => { setTournament(null); setStep("setup"); setErrors([]); };
+  const finishTournament = () => {
+    try {
+      window.localStorage.removeItem(TOURNAMENT_STORAGE_KEY);
+    } catch {
+      // Continue ending the tournament in the current session if storage is unavailable.
+    }
+    setTournament(null);
+    setStep("setup");
+    setErrors([]);
+  };
 
   if (step === "bracket" && tournament) {
     const setMatchWinner = (id: string, teamId: string) => setTournament(setWinner(tournament, id, teamId));
@@ -50,7 +97,7 @@ export default function Home() {
         <Header />
         <section className={styles.bracketHeading}>
           <div><p className={styles.eyebrow}>TOURNAMENT</p><h1>トーナメント表</h1><p className={styles.summary}>{formatNames[tournament.format]}　/　{tournament.teams.length}チーム</p></div>
-          <button className={styles.secondaryButton} onClick={restart}>最初からやり直す</button>
+          <button className={styles.secondaryButton} onClick={finishTournament}>大会を終了する</button>
         </section>
         <Champion tournament={tournament} />
         {tournament.format === "single" ? (
@@ -112,6 +159,32 @@ export default function Home() {
       )}
     </main>
   );
+}
+
+function isTournament(value: unknown): value is Tournament {
+  if (!value || typeof value !== "object") return false;
+  const candidate = value as Partial<Tournament>;
+  return (candidate.format === "single" || candidate.format === "double") &&
+    Array.isArray(candidate.teams) && candidate.teams.length >= 4 && candidate.teams.length <= 16 &&
+    candidate.teams.every((team) => team && typeof team.id === "string" && typeof team.name === "string" && typeof team.seed === "number") &&
+    Array.isArray(candidate.matches) && candidate.matches.every((match) => match && typeof match.id === "string" &&
+      ["single", "winners", "losers", "final"].includes(match.section) && typeof match.round === "number" && typeof match.index === "number" &&
+      typeof match.label === "string" && (match.winnerId === null || typeof match.winnerId === "string") &&
+      (match.teamA === null || isTeam(match.teamA)) && (match.teamB === null || isTeam(match.teamB)) &&
+      typeof match.bye === "boolean" && (match.a === null || isSource(match.a)) && (match.b === null || isSource(match.b)));
+}
+
+function isTeam(value: unknown): value is Tournament["teams"][number] {
+  if (!value || typeof value !== "object") return false;
+  const team = value as Partial<Tournament["teams"][number]>;
+  return typeof team.id === "string" && typeof team.name === "string" && typeof team.seed === "number";
+}
+
+function isSource(value: unknown): boolean {
+  if (!value || typeof value !== "object") return false;
+  const source = value as { kind?: unknown; teamId?: unknown; matchId?: unknown };
+  return source.kind === "team" ? typeof source.teamId === "string" :
+    (source.kind === "winner" || source.kind === "loser") && typeof source.matchId === "string";
 }
 
 function Header() {
