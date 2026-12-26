@@ -173,7 +173,6 @@ function Champion({ tournament }: { tournament: Tournament }) {
             <p className={styles.celebrationWinner}>{winner.name}</p>
             <p className={styles.celebrationMessage}>おめでとうございます</p>
           </div>
-          <p className={styles.celebrationHint}>画面をタップして閉じる　·　Esc</p>
         </div>
       )}
     </>
