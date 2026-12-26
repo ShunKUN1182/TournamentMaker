@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { Fragment } from "react";
 import styles from "./page.module.css";
 import {
   createTournament,
@@ -121,7 +122,21 @@ function Champion({ tournament }: { tournament: Tournament }) {
   const final = tournament.matches.find((match) => match.section === "final") ??
     tournament.matches.find((match) => match.section === "single" && match.round === Math.max(...tournament.matches.map((item) => item.round)));
   const winner = final && final.teamA?.id === final.winnerId ? final.teamA : final && final.teamB?.id === final.winnerId ? final.teamB : null;
-  return <section className={styles.champion} aria-live="polite"><span>優勝</span><strong>{winner?.name ?? "未確定"}</strong></section>;
+  const [celebrate, setCelebrate] = useState(false);
+  useEffect(() => {
+    if (!winner) return;
+    setCelebrate(true);
+    const timer = window.setTimeout(() => setCelebrate(false), 3600);
+    return () => window.clearTimeout(timer);
+  }, [winner?.id]);
+  return (
+    <section className={styles.champion + (winner ? " " + styles.championWon : "")} aria-live="polite">
+      {celebrate && <div className={styles.confetti} aria-hidden="true">{Array.from({ length: 18 }, (_, index) => <i key={index} />)}</div>}
+      <span>{winner ? "大会優勝" : "優勝"}</span>
+      <strong>{winner?.name ?? "未確定"}</strong>
+      {winner && <b className={styles.wonLabel}>優勝決定</b>}
+    </section>
+  );
 }
 
 function BracketSection({ title, section, tournament, onWinner }: {
@@ -143,13 +158,37 @@ function BracketSection({ title, section, tournament, onWinner }: {
       <h2>{title}</h2>
       <div className={styles.bracketScroll}><div className={styles.rounds}>
         {rounds.map((matches, index) => (
-          <div className={styles.round} key={section + "-" + index}>
-            <h3>{roundName(section, index, rounds.length)}</h3>
-            <div className={styles.matchList}>{matches.map((match) => <MatchCard key={match.id} match={match} losses={losses} showLosses={tournament.format === "double"} onWinner={onWinner} />)}</div>
-          </div>
+          <Fragment key={section + "-" + index}>
+            <div className={styles.round}>
+              <h3>{roundName(section, index, rounds.length)}</h3>
+              <div className={styles.matchList}>{matches.map((match, matchIndex) => {
+                const span = 2 ** index;
+                return <div className={styles.matchPosition} key={match.id} style={{ gridRow: (matchIndex * span + 1) + " / span " + span }}>
+                  <MatchCard match={match} losses={losses} showLosses={tournament.format === "double"} onWinner={onWinner} />
+                </div>;
+              })}</div>
+            </div>
+            {index < rounds.length - 1 && section !== "losers" && <Connector matchCount={rounds[0].length} round={index} />}
+          </Fragment>
         ))}
       </div></div>
     </section>
+  );
+}
+
+function Connector({ matchCount, round }: { matchCount: number; round: number }) {
+  const rowHeight = 140;
+  const span = 2 ** round;
+  const nextCount = Math.ceil(matchCount / (span * 2));
+  return (
+    <svg className={styles.connector} width="32" height={matchCount * rowHeight} aria-hidden="true">
+      {Array.from({ length: nextCount }, (_, index) => {
+        const top = ((index * 2) * span + span / 2) * rowHeight;
+        const bottom = ((index * 2 + 1) * span + span / 2) * rowHeight;
+        const middle = (index * span * 2 + span) * rowHeight;
+        return <path key={index} d={"M0 " + top + " H16 M0 " + bottom + " H16 M16 " + top + " V" + bottom + " M16 " + middle + " H32"} />;
+      })}
+    </svg>
   );
 }
 

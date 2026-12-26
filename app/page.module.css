@@ -146,6 +146,8 @@
 .bracketHeading .eyebrow { margin-bottom: 8px; }
 .summary { margin: 0; color: #666; font-size: 13px; }
 .champion {
+  position: relative;
+  overflow: hidden;
   display: flex;
   align-items: center;
   gap: 18px;
@@ -157,27 +159,71 @@
 }
 .champion span { color: #666; font-size: 13px; }
 .champion strong { font-size: 17px; }
+.championWon { border-color: #b5c3b5; border-left-color: #46634a; background: #f3f7f2; }
+.championWon strong { color: #25452a; font-size: 19px; }
+.wonLabel { margin-left: auto; color: #46634a; font-size: 12px; }
+.confetti { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.confetti i {
+  position: absolute;
+  top: -12px;
+  left: calc((var(--piece) * 17) % 100%);
+  width: 7px;
+  height: 12px;
+  background: #69846c;
+  opacity: 0;
+  animation: confettiFall 1.8s ease-out forwards;
+}
+.confetti i:nth-child(3n) { background: #b38b4d; }
+.confetti i:nth-child(3n + 1) { background: #a5b6a4; }
+.confetti i:nth-child(2n) { height: 8px; width: 8px; }
+.confetti i:nth-child(1) { left: 5%; animation-delay: 0s; }
+.confetti i:nth-child(2) { left: 12%; animation-delay: .08s; }
+.confetti i:nth-child(3) { left: 19%; animation-delay: .16s; }
+.confetti i:nth-child(4) { left: 26%; animation-delay: .04s; }
+.confetti i:nth-child(5) { left: 33%; animation-delay: .12s; }
+.confetti i:nth-child(6) { left: 40%; animation-delay: .2s; }
+.confetti i:nth-child(7) { left: 47%; animation-delay: .06s; }
+.confetti i:nth-child(8) { left: 54%; animation-delay: .14s; }
+.confetti i:nth-child(9) { left: 61%; animation-delay: .22s; }
+.confetti i:nth-child(10) { left: 68%; animation-delay: .1s; }
+.confetti i:nth-child(11) { left: 75%; animation-delay: .18s; }
+.confetti i:nth-child(12) { left: 82%; animation-delay: .03s; }
+.confetti i:nth-child(13) { left: 89%; animation-delay: .11s; }
+.confetti i:nth-child(14) { left: 95%; animation-delay: .19s; }
+.confetti i:nth-child(15) { left: 22%; animation-delay: .25s; }
+.confetti i:nth-child(16) { left: 44%; animation-delay: .28s; }
+.confetti i:nth-child(17) { left: 72%; animation-delay: .24s; }
+.confetti i:nth-child(18) { left: 92%; animation-delay: .3s; }
+@keyframes confettiFall {
+  0% { opacity: 0; transform: translateY(-8px) rotate(0deg); }
+  12% { opacity: .9; }
+  100% { opacity: 0; transform: translateY(74px) rotate(240deg); }
+}
 .bracketSection { margin: 35px 0 45px; }
 .bracketSection h2 { margin: 0 0 17px; padding-bottom: 9px; border-bottom: 1px solid #d6d6d6; font-size: 17px; }
 .bracketScroll { overflow-x: auto; padding: 2px 1px 12px; }
-.rounds { display: flex; align-items: stretch; gap: 24px; min-width: max-content; }
+.rounds { display: flex; align-items: flex-start; gap: 0; min-width: max-content; }
 .round { width: 220px; }
-.round h3 { margin: 0 0 13px; color: #555; font-size: 13px; font-weight: 650; }
-.matchList { display: flex; flex-direction: column; gap: 22px; }
+.round h3 {
+  height: 28px;
+  margin: 0 0 4px;
+  padding: 6px 8px;
+  border-bottom: 2px solid #474747;
+  color: #333;
+  font-size: 12px;
+  font-weight: 700;
+}
+.matchList { display: grid; grid-auto-rows: 140px; }
+.matchPosition { display: flex; align-items: center; justify-content: center; }
+.connector { flex: none; margin-top: 32px; overflow: visible; }
+.connector path { fill: none; stroke: #b4b4b4; stroke-width: 1.25; }
 .match {
   position: relative;
   width: 220px;
-  padding: 8px;
-  border: 1px solid #d5d5d5;
+  padding: 7px;
+  border: 1px solid #c9c9c9;
+  border-top: 2px solid #555;
   background: white;
-}
-.round:not(:last-child) .match::after {
-  content: "";
-  position: absolute;
-  top: 50%;
-  left: 100%;
-  width: 24px;
-  border-top: 1px solid #c9c9c9;
 }
 .matchLabel { display: flex; justify-content: space-between; margin: 0 0 6px; color: #777; font-size: 10px; }
 .matchLabel span { color: #555; font-weight: 700; }
@@ -226,6 +272,13 @@
   .bracketHeading { align-items: flex-start; flex-direction: column; margin-top: 30px; }
   .bracketHeading h1 { margin-bottom: 5px; }
   .bracketHeading .secondaryButton { width: 100%; }
-  .rounds { gap: 16px; }
+  .rounds { gap: 0; }
   .round, .match { width: 210px; }
+  .connector { width: 24px; }
+  .champion { gap: 10px; }
+  .wonLabel { font-size: 11px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .confetti i { animation: none; display: none; }
 }
