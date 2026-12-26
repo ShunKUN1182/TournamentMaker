@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Fragment } from "react";
 import styles from "./page.module.css";
 import {
@@ -122,20 +122,61 @@ function Champion({ tournament }: { tournament: Tournament }) {
   const final = tournament.matches.find((match) => match.section === "final") ??
     tournament.matches.find((match) => match.section === "single" && match.round === Math.max(...tournament.matches.map((item) => item.round)));
   const winner = final && final.teamA?.id === final.winnerId ? final.teamA : final && final.teamB?.id === final.winnerId ? final.teamB : null;
-  const [celebrate, setCelebrate] = useState(false);
+  const [celebrationOpen, setCelebrationOpen] = useState(false);
+  const celebrationRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!winner) return;
-    setCelebrate(true);
-    const timer = window.setTimeout(() => setCelebrate(false), 3600);
-    return () => window.clearTimeout(timer);
+    setCelebrationOpen(Boolean(winner));
   }, [winner?.id]);
+  useEffect(() => {
+    if (celebrationOpen) celebrationRef.current?.focus();
+  }, [celebrationOpen]);
+  const closeCelebration = () => setCelebrationOpen(false);
   return (
-    <section className={styles.champion + (winner ? " " + styles.championWon : "")} aria-live="polite">
-      {celebrate && <div className={styles.confetti} aria-hidden="true">{Array.from({ length: 18 }, (_, index) => <i key={index} />)}</div>}
-      <span>{winner ? "大会優勝" : "優勝"}</span>
-      <strong>{winner?.name ?? "未確定"}</strong>
-      {winner && <b className={styles.wonLabel}>優勝決定</b>}
-    </section>
+    <>
+      <section className={styles.champion + (winner ? " " + styles.championWon : "")} aria-live="polite">
+        <span>{winner ? "大会優勝" : "優勝"}</span>
+        <strong>{winner?.name ?? "未確定"}</strong>
+        {winner && <b className={styles.wonLabel}>優勝決定</b>}
+      </section>
+      {winner && celebrationOpen && (
+        <div
+          ref={celebrationRef}
+          className={styles.celebrationOverlay}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="celebration-title"
+          tabIndex={-1}
+          onClick={closeCelebration}
+          onKeyDown={(event) => {
+            if (event.key === "Escape" || event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              closeCelebration();
+            }
+          }}
+        >
+          <div className={styles.celebrationConfetti} aria-hidden="true">
+            {Array.from({ length: 28 }, (_, index) => (
+              <i
+                key={index}
+                style={{
+                  left: ((index * 37 + 7) % 100) + "%",
+                  animationDelay: "-" + ((index % 11) * 0.24) + "s",
+                  animationDuration: 3.4 + (index % 4) * 0.45 + "s",
+                }}
+              />
+            ))}
+          </div>
+          <div className={styles.celebrationContent}>
+            <span className={styles.celebrationStar} aria-hidden="true">✦</span>
+            <p className={styles.celebrationKicker}>TOURNAMENT CHAMPION</p>
+            <h2 id="celebration-title">優勝</h2>
+            <p className={styles.celebrationWinner}>{winner.name}</p>
+            <p className={styles.celebrationMessage}>おめでとうございます</p>
+          </div>
+          <p className={styles.celebrationHint}>画面をタップして閉じる　·　Esc</p>
+        </div>
+      )}
+    </>
   );
 }
 
