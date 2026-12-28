@@ -162,6 +162,25 @@
 .championWon { border-color: #b5c3b5; border-left-color: #46634a; background: #f3f7f2; }
 .championWon strong { color: #25452a; font-size: 19px; }
 .wonLabel { margin-left: auto; color: #46634a; font-size: 12px; }
+.confirmOverlay {
+  position: fixed;
+  z-index: 30;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(20, 22, 20, .58);
+  outline: none;
+}
+.confirmDialog {
+  width: min(440px, 100%);
+  padding: 26px;
+  border: 1px solid #d5d5d5;
+  background: #fff;
+  box-shadow: 0 18px 60px rgba(0, 0, 0, .2);
+}
+.confirmDialog h2 { margin: 0; color: #202020; font-size: 18px; line-height: 1.5; }
+.confirmActions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px; }
 .celebrationOverlay {
   position: fixed;
   z-index: 20;
@@ -328,6 +347,8 @@
   .bracketHeading { align-items: flex-start; flex-direction: column; margin-top: 30px; }
   .bracketHeading h1 { margin-bottom: 5px; }
   .bracketHeading .secondaryButton { width: 100%; }
+  .confirmActions { flex-direction: column-reverse; }
+  .confirmActions button { width: 100%; }
   .rounds { gap: 0; }
   .round, .match { width: 210px; }
   .connector { width: 24px; }

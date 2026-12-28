@@ -31,6 +31,8 @@ export default function Home() {
   const [errors, setErrors] = useState<number[]>([]);
   const [tournament, setTournament] = useState<Tournament | null>(null);
   const [storageReady, setStorageReady] = useState(false);
+  const [finishConfirmationOpen, setFinishConfirmationOpen] = useState(false);
+  const finishConfirmationRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     try {
@@ -68,6 +70,10 @@ export default function Home() {
     }
   }, [storageReady, tournament]);
 
+  useEffect(() => {
+    if (finishConfirmationOpen) finishConfirmationRef.current?.focus();
+  }, [finishConfirmationOpen]);
+
   const updateCount = (value: number) => {
     setCount(value);
     setNames((current) => Array.from({ length: value }, (_, i) => current[i] ?? "チーム" + (i + 1)));
@@ -97,7 +103,7 @@ export default function Home() {
         <Header />
         <section className={styles.bracketHeading}>
           <div><p className={styles.eyebrow}>TOURNAMENT</p><h1>トーナメント表</h1><p className={styles.summary}>{formatNames[tournament.format]}　/　{tournament.teams.length}チーム</p></div>
-          <button className={styles.secondaryButton} onClick={finishTournament}>大会を終了する</button>
+          <button className={styles.secondaryButton} onClick={() => setFinishConfirmationOpen(true)}>大会を終了する</button>
         </section>
         <Champion tournament={tournament} />
         {tournament.format === "single" ? (
@@ -110,6 +116,30 @@ export default function Home() {
           </>
         )}
         <p className={styles.help}>チーム名を選ぶと勝者を確定できます。確定後も、同じ試合で勝者を選び直せます。</p>
+        {finishConfirmationOpen && (
+          <div
+            ref={finishConfirmationRef}
+            className={styles.confirmOverlay}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="finish-confirmation-title"
+            tabIndex={-1}
+            onClick={(event) => {
+              if (event.target === event.currentTarget) setFinishConfirmationOpen(false);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") setFinishConfirmationOpen(false);
+            }}
+          >
+            <section className={styles.confirmDialog}>
+              <h2 id="finish-confirmation-title">大会を終了してよろしいですか？</h2>
+              <div className={styles.confirmActions}>
+                <button className={styles.secondaryButton} onClick={() => setFinishConfirmationOpen(false)}>終了しない</button>
+                <button className={styles.primaryButton} onClick={finishTournament}>終了する</button>
+              </div>
+            </section>
+          </div>
+        )}
       </main>
     );
   }
