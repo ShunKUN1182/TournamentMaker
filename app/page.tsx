@@ -323,6 +323,6 @@ function TeamSlot({ team, winner, ready, losses, showLosses, final, bye, onClick
   if (!team) return <div className={styles.emptySlot}>{bye ? "BYE" : "未確定"}</div>;
   const isWinner = winner === team.id;
   const lossCount = losses[team.id] ?? 0;
-  const status = isWinner ? "勝者" : winner && final ? "敗退" : lossCount > 0 ? showLosses && lossCount < 2 ? "敗北" : "敗退" : "";
+  const status = !winner ? "" : isWinner ? "勝者" : final ? "敗退" : showLosses && lossCount < 2 ? "敗北" : "敗退";
   return <button className={styles.teamSlot + (isWinner ? " " + styles.winner : "") + (winner && !isWinner ? " " + styles.loser : "")} onClick={onClick} disabled={!ready}>{team.name}<span>{status}</span></button>;
 }
