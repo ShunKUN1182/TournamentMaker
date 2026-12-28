@@ -275,7 +275,7 @@ function BracketSection({ title, section, tournament, onWinner }: {
             <div className={styles.round}>
               <h3>{roundName(section, index, rounds.length)}</h3>
               <div className={styles.matchList}>{matches.map((match, matchIndex) => {
-                const span = 2 ** index;
+                const span = section === "losers" ? rounds[0].length / matches.length : 2 ** index;
                 return <div className={styles.matchPosition} key={match.id} style={{ gridRow: (matchIndex * span + 1) + " / span " + span }}>
                   <MatchCard match={match} losses={losses} showLosses={tournament.format === "double"} onWinner={onWinner} />
                 </div>;
@@ -312,15 +312,17 @@ function MatchCard({ match, losses, showLosses, onWinner }: { match: Match; loss
   return (
     <article className={styles.match}>
       <div className={styles.matchLabel}>{match.label}{match.bye && <span>BYE</span>}</div>
-      <TeamSlot team={match.teamA} winner={match.winnerId} ready={ready} losses={losses} showLosses={showLosses} bye={match.bye} onClick={() => match.teamA && onWinner(match.id, match.teamA.id)} />
-      <TeamSlot team={match.teamB} winner={match.winnerId} ready={ready} losses={losses} showLosses={showLosses} bye={match.bye} onClick={() => match.teamB && onWinner(match.id, match.teamB.id)} />
+      <TeamSlot team={match.teamA} winner={match.winnerId} ready={ready} losses={losses} showLosses={showLosses} final={match.section === "final"} bye={match.bye} onClick={() => match.teamA && onWinner(match.id, match.teamA.id)} />
+      <TeamSlot team={match.teamB} winner={match.winnerId} ready={ready} losses={losses} showLosses={showLosses} final={match.section === "final"} bye={match.bye} onClick={() => match.teamB && onWinner(match.id, match.teamB.id)} />
       <div className={styles.matchState}>{match.bye ? "不戦勝" : match.winnerId ? "確定・変更可" : pending ? "対戦相手確定待ち" : "未確定"}</div>
     </article>
   );
 }
 
-function TeamSlot({ team, winner, ready, losses, showLosses, bye, onClick }: { team: Match["teamA"]; winner: string | null; ready: boolean; losses: Record<string, number>; showLosses: boolean; bye: boolean; onClick: () => void }) {
+function TeamSlot({ team, winner, ready, losses, showLosses, final, bye, onClick }: { team: Match["teamA"]; winner: string | null; ready: boolean; losses: Record<string, number>; showLosses: boolean; final: boolean; bye: boolean; onClick: () => void }) {
   if (!team) return <div className={styles.emptySlot}>{bye ? "BYE" : "未確定"}</div>;
   const isWinner = winner === team.id;
-  return <button className={styles.teamSlot + (isWinner ? " " + styles.winner : "") + (winner && !isWinner ? " " + styles.loser : "")} onClick={onClick} disabled={!ready}>{team.name}<span>{isWinner ? "勝者" : showLosses ? "敗北 " + (losses[team.id] ?? 0) : ""}</span></button>;
+  const lossCount = losses[team.id] ?? 0;
+  const status = isWinner ? "勝者" : winner && final ? "敗退" : lossCount > 0 ? showLosses && lossCount < 2 ? "敗北" : "敗退" : "";
+  return <button className={styles.teamSlot + (isWinner ? " " + styles.winner : "") + (winner && !isWinner ? " " + styles.loser : "")} onClick={onClick} disabled={!ready}>{team.name}<span>{status}</span></button>;
 }
