@@ -32,7 +32,9 @@ export default function Home() {
   const [tournament, setTournament] = useState<Tournament | null>(null);
   const [storageReady, setStorageReady] = useState(false);
   const [finishConfirmationOpen, setFinishConfirmationOpen] = useState(false);
+  const [pendingResultChange, setPendingResultChange] = useState<{ matchId: string; teamId: string } | null>(null);
   const finishConfirmationRef = useRef<HTMLDivElement>(null);
+  const resultChangeConfirmationRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     try {
@@ -74,6 +76,10 @@ export default function Home() {
     if (finishConfirmationOpen) finishConfirmationRef.current?.focus();
   }, [finishConfirmationOpen]);
 
+  useEffect(() => {
+    if (pendingResultChange) resultChangeConfirmationRef.current?.focus();
+  }, [pendingResultChange]);
+
   const updateCount = (value: number) => {
     setCount(value);
     setNames((current) => Array.from({ length: value }, (_, i) => current[i] ?? "チーム" + (i + 1)));
@@ -97,7 +103,20 @@ export default function Home() {
   };
 
   if (step === "bracket" && tournament) {
-    const setMatchWinner = (id: string, teamId: string) => setTournament(setWinner(tournament, id, teamId));
+    const setMatchWinner = (id: string, teamId: string) => {
+      const match = tournament.matches.find((item) => item.id === id);
+      if (!match || match.winnerId === teamId) return;
+      if (match.winnerId) {
+        setPendingResultChange({ matchId: id, teamId });
+        return;
+      }
+      setTournament(setWinner(tournament, id, teamId));
+    };
+    const confirmResultChange = () => {
+      if (!pendingResultChange) return;
+      setTournament(setWinner(tournament, pendingResultChange.matchId, pendingResultChange.teamId));
+      setPendingResultChange(null);
+    };
     return (
       <main className={styles.shell}>
         <Header />
@@ -136,6 +155,31 @@ export default function Home() {
               <div className={styles.confirmActions}>
                 <button className={styles.secondaryButton} onClick={() => setFinishConfirmationOpen(false)}>終了しない</button>
                 <button className={styles.primaryButton} onClick={finishTournament}>終了する</button>
+              </div>
+            </section>
+          </div>
+        )}
+        {pendingResultChange && (
+          <div
+            ref={resultChangeConfirmationRef}
+            className={styles.confirmOverlay}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="result-change-confirmation-title"
+            tabIndex={-1}
+            onClick={(event) => {
+              if (event.target === event.currentTarget) setPendingResultChange(null);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") setPendingResultChange(null);
+            }}
+          >
+            <section className={styles.confirmDialog}>
+              <h2 id="result-change-confirmation-title">試合結果を変更してよろしいですか？</h2>
+              <p>後続の対戦相手や登録済みの勝敗が変わる場合があります。</p>
+              <div className={styles.confirmActions}>
+                <button className={styles.secondaryButton} onClick={() => setPendingResultChange(null)}>変更しない</button>
+                <button className={styles.primaryButton} onClick={confirmResultChange}>変更する</button>
               </div>
             </section>
           </div>
