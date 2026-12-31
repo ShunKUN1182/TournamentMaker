@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Fragment } from "react";
 import styles from "./page.module.css";
+import { saveTournamentAsPng } from "@/lib/export-tournament-image";
 import {
   createTournament,
   openingPosition,
@@ -33,6 +34,8 @@ export default function Home() {
   const [storageReady, setStorageReady] = useState(false);
   const [finishConfirmationOpen, setFinishConfirmationOpen] = useState(false);
   const [pendingResultChange, setPendingResultChange] = useState<{ matchId: string; teamId: string } | null>(null);
+  const [exportingImage, setExportingImage] = useState(false);
+  const [exportError, setExportError] = useState("");
   const finishConfirmationRef = useRef<HTMLDivElement>(null);
   const resultChangeConfirmationRef = useRef<HTMLDivElement>(null);
 
@@ -103,6 +106,17 @@ export default function Home() {
   };
 
   if (step === "bracket" && tournament) {
+    const exportImage = async () => {
+      setExportingImage(true);
+      setExportError("");
+      try {
+        await saveTournamentAsPng(tournament);
+      } catch {
+        setExportError("画像を保存できませんでした。もう一度お試しください。");
+      } finally {
+        setExportingImage(false);
+      }
+    };
     const setMatchWinner = (id: string, teamId: string) => {
       const match = tournament.matches.find((item) => item.id === id);
       if (!match || match.winnerId === teamId) return;
@@ -122,8 +136,12 @@ export default function Home() {
         <Header />
         <section className={styles.bracketHeading}>
           <div><p className={styles.eyebrow}>TOURNAMENT</p><h1>トーナメント表</h1><p className={styles.summary}>{formatNames[tournament.format]}　/　{tournament.teams.length}チーム</p></div>
-          <button className={styles.secondaryButton} onClick={() => setFinishConfirmationOpen(true)}>大会を終了する</button>
+          <div className={styles.bracketActions}>
+            <button className={styles.secondaryButton} onClick={exportImage} disabled={exportingImage}>{exportingImage ? "画像を作成中…" : "画像を保存"}</button>
+            <button className={styles.secondaryButton} onClick={() => setFinishConfirmationOpen(true)}>大会を終了する</button>
+          </div>
         </section>
+        {exportError && <p className={styles.exportError} role="alert">{exportError}</p>}
         <Champion tournament={tournament} />
         {tournament.format === "single" ? (
           <BracketSection title="トーナメント" section="single" tournament={tournament} onWinner={setMatchWinner} />

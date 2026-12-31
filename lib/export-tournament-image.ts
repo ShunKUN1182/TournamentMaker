@@ -1,0 +1,257 @@
+import {
+  roundName,
+  roundsFor,
+  type Match,
+  type MatchSection,
+  type Team,
+  type Tournament,
+} from "@/lib/tournament";
+
+const margin = 48;
+const rowHeight = 144;
+const columnWidth = 280;
+const cardWidth = 238;
+const cardHeight = 112;
+
+type BracketLayout = {
+  section: MatchSection;
+  title: string;
+  rounds: Match[][];
+  rows: number;
+  top: number;
+  height: number;
+};
+
+function resolveWinner(tournament: Tournament): Team | null {
+  const final = tournament.matches.find((match) => match.section === "final") ??
+    tournament.matches.find((match) => match.section === "single" && match.round === Math.max(...tournament.matches.map((item) => item.round)));
+  if (!final?.winnerId) return null;
+  return final.teamA?.id === final.winnerId ? final.teamA : final.teamB?.id === final.winnerId ? final.teamB : null;
+}
+
+function getLosses(tournament: Tournament): Record<string, number> {
+  const losses: Record<string, number> = {};
+  for (const match of tournament.matches) {
+    if (match.section === "final" || !match.winnerId || !match.teamA || !match.teamB) continue;
+    const loserId = match.teamA.id === match.winnerId ? match.teamB.id : match.teamA.id;
+    losses[loserId] = (losses[loserId] ?? 0) + 1;
+  }
+  return losses;
+}
+
+function drawText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, maxWidth: number) {
+  if (ctx.measureText(text).width <= maxWidth) {
+    ctx.fillText(text, x, y);
+    return;
+  }
+  let shortened = text;
+  while (shortened.length > 1 && ctx.measureText(shortened + "…").width > maxWidth) shortened = shortened.slice(0, -1);
+  ctx.fillText(shortened + "…", x, y);
+}
+
+function drawMatch(
+  ctx: CanvasRenderingContext2D,
+  match: Match,
+  x: number,
+  y: number,
+  losses: Record<string, number>,
+  showLosses: boolean,
+) {
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(x, y, cardWidth, cardHeight);
+  ctx.strokeStyle = "#c9c9c9";
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x + 0.5, y + 0.5, cardWidth - 1, cardHeight - 1);
+  ctx.fillStyle = "#555555";
+  ctx.fillRect(x, y, cardWidth, 3);
+
+  ctx.font = "11px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+  ctx.fillStyle = "#777777";
+  ctx.textAlign = "left";
+  ctx.fillText(match.label, x + 10, y + 20);
+  if (match.bye) {
+    ctx.textAlign = "right";
+    ctx.font = "bold 10px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+    ctx.fillStyle = "#555555";
+    ctx.fillText("BYE", x + cardWidth - 10, y + 20);
+  }
+
+  const drawTeam = (team: Team | null, slotY: number) => {
+    ctx.fillStyle = team && match.winnerId === team.id ? "#e9f0e9" : "#f5f5f5";
+    ctx.fillRect(x + 8, slotY, cardWidth - 16, 31);
+    if (!team) {
+      ctx.font = "12px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+      ctx.fillStyle = "#aaaaaa";
+      ctx.textAlign = "left";
+      ctx.fillText(match.bye ? "BYE" : "未確定", x + 16, slotY + 20);
+      return;
+    }
+
+    const isWinner = match.winnerId === team.id;
+    const lossCount = losses[team.id] ?? 0;
+    const status = !match.winnerId ? "" : isWinner ? "勝者" : match.section === "final" ? "敗退" : showLosses && lossCount < 2 ? "敗北" : "敗退";
+    ctx.font = (isWinner ? "bold 12px " : "12px ") + "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+    ctx.fillStyle = isWinner ? "#172d1a" : match.winnerId ? "#888888" : "#222222";
+    ctx.textAlign = "left";
+    drawText(ctx, team.name, x + 16, slotY + 20, cardWidth - 75);
+    if (status) {
+      ctx.font = "bold 10px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+      ctx.fillStyle = "#3d6548";
+      ctx.textAlign = "right";
+      ctx.fillText(status, x + cardWidth - 16, slotY + 20);
+    }
+  };
+
+  drawTeam(match.teamA, y + 27);
+  drawTeam(match.teamB, y + 60);
+  ctx.font = "10px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+  ctx.fillStyle = "#777777";
+  ctx.textAlign = "left";
+  ctx.fillText(match.bye ? "不戦勝" : match.winnerId ? "確定・変更可" : match.teamA && match.teamB ? "未確定" : "対戦相手確定待ち", x + 10, y + 103);
+}
+
+export async function saveTournamentAsPng(tournament: Tournament): Promise<void> {
+  const sections: Array<{ section: MatchSection; title: string }> = tournament.format === "single"
+    ? [{ section: "single", title: "トーナメント" }]
+    : [
+        { section: "winners", title: "Winners Bracket（勝者側）" },
+        { section: "losers", title: "Losers Bracket（敗者側）" },
+        { section: "final", title: "Grand Final（1試合）" },
+      ];
+
+  let nextTop = 190;
+  const layouts: BracketLayout[] = sections.map(({ section, title }) => {
+    const rounds = roundsFor(tournament, section);
+    const rows = rounds[0]?.length ?? 1;
+    const layout = { section, title, rounds, rows, top: nextTop, height: 62 + Math.max(rows, 1) * rowHeight };
+    nextTop += layout.height + 42;
+    return layout;
+  });
+
+  const columnCount = Math.max(1, ...layouts.map((layout) => layout.rounds.length));
+  const width = margin * 2 + columnCount * columnWidth - (columnWidth - cardWidth);
+  const height = nextTop - 42 + margin;
+  const scale = 2;
+  const canvas = document.createElement("canvas");
+  canvas.width = width * scale;
+  canvas.height = height * scale;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Canvas is unavailable");
+  ctx.scale(scale, scale);
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, width, height);
+
+  ctx.textAlign = "left";
+  ctx.font = "bold 11px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+  ctx.fillStyle = "#777777";
+  ctx.fillText("TOURNAMENT", margin, 28);
+  ctx.font = "bold 30px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+  ctx.fillStyle = "#171717";
+  ctx.fillText("トーナメント表", margin, 67);
+  ctx.font = "14px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+  ctx.fillStyle = "#666666";
+  ctx.fillText(`${tournament.format === "single" ? "シングルエリミネーション" : "ダブルエリミネーション"}　/　${tournament.teams.length}チーム`, margin, 94);
+
+  const champion = resolveWinner(tournament);
+  ctx.fillStyle = champion ? "#f3f7f2" : "#fafafa";
+  ctx.fillRect(margin, 116, width - margin * 2, 58);
+  ctx.strokeStyle = champion ? "#b5c3b5" : "#cfcfcf";
+  ctx.strokeRect(margin + 0.5, 116.5, width - margin * 2 - 1, 57);
+  ctx.fillStyle = champion ? "#46634a" : "#333333";
+  ctx.fillRect(margin, 116, 4, 58);
+  ctx.font = "13px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+  ctx.fillStyle = "#666666";
+  ctx.fillText(champion ? "大会優勝" : "優勝", margin + 18, 150);
+  ctx.font = "bold 19px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+  ctx.fillStyle = champion ? "#25452a" : "#555555";
+  ctx.fillText(champion?.name ?? "未確定", margin + 90, 151);
+  if (champion) {
+    ctx.textAlign = "right";
+    ctx.font = "bold 12px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+    ctx.fillStyle = "#46634a";
+    ctx.fillText("優勝決定", width - margin - 16, 150);
+    ctx.textAlign = "left";
+  }
+
+  const losses = getLosses(tournament);
+  for (const layout of layouts) {
+    ctx.font = "bold 18px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+    ctx.fillStyle = "#222222";
+    ctx.fillText(layout.title, margin, layout.top + 22);
+    ctx.strokeStyle = "#d6d6d6";
+    ctx.beginPath();
+    ctx.moveTo(margin, layout.top + 38);
+    ctx.lineTo(width - margin, layout.top + 38);
+    ctx.stroke();
+
+    const gridTop = layout.top + 62;
+    const positions: Array<Array<{ x: number; y: number }>> = [];
+    for (let roundIndex = 0; roundIndex < layout.rounds.length; roundIndex += 1) {
+      const matches = layout.rounds[roundIndex];
+      const x = margin + roundIndex * columnWidth;
+      ctx.font = "bold 12px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+      ctx.fillStyle = "#333333";
+      ctx.fillText(roundName(layout.section, roundIndex, layout.rounds.length), x + 8, layout.top + 56);
+      ctx.strokeStyle = "#474747";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(x, layout.top + 63);
+      ctx.lineTo(x + cardWidth, layout.top + 63);
+      ctx.stroke();
+
+      const span = layout.section === "losers" ? layout.rows / matches.length : 2 ** roundIndex;
+      positions.push(matches.map((match, matchIndex) => ({
+        x,
+        y: gridTop + (matchIndex * span + span / 2) * rowHeight - cardHeight / 2,
+      })));
+    }
+
+    if (layout.section !== "losers") {
+      ctx.strokeStyle = "#b4b4b4";
+      ctx.lineWidth = 1.25;
+      for (let roundIndex = 0; roundIndex < positions.length - 1; roundIndex += 1) {
+        for (let nextIndex = 0; nextIndex < positions[roundIndex + 1].length; nextIndex += 1) {
+          const upper = positions[roundIndex][nextIndex * 2];
+          const lower = positions[roundIndex][nextIndex * 2 + 1];
+          const next = positions[roundIndex + 1][nextIndex];
+          if (!upper || !lower || !next) continue;
+          const fromX = upper.x + cardWidth;
+          const toX = next.x;
+          const middleX = (fromX + toX) / 2;
+          const upperY = upper.y + cardHeight / 2;
+          const lowerY = lower.y + cardHeight / 2;
+          const nextY = next.y + cardHeight / 2;
+          ctx.beginPath();
+          ctx.moveTo(fromX, upperY);
+          ctx.lineTo(middleX, upperY);
+          ctx.moveTo(fromX, lowerY);
+          ctx.lineTo(middleX, lowerY);
+          ctx.moveTo(middleX, upperY);
+          ctx.lineTo(middleX, lowerY);
+          ctx.lineTo(middleX, nextY);
+          ctx.lineTo(toX, nextY);
+          ctx.stroke();
+        }
+      }
+    }
+
+    layout.rounds.forEach((matches, roundIndex) => {
+      matches.forEach((match, matchIndex) => {
+        const position = positions[roundIndex][matchIndex];
+        drawMatch(ctx, match, position.x, position.y, losses, tournament.format === "double");
+      });
+    });
+  }
+
+  const blob = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((result) => result ? resolve(result) : reject(new Error("PNG export failed")), "image/png");
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `tournament-${new Date().toISOString().slice(0, 10)}.png`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

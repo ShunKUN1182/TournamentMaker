@@ -142,6 +142,9 @@
   gap: 20px;
   margin: 40px 0 25px;
 }
+.bracketActions { display: flex; gap: 10px; }
+.bracketActions button:disabled { cursor: wait; opacity: .65; }
+.exportError { margin: -12px 0 20px; color: #a33; font-size: 13px; }
 .bracketHeading h1 { margin: 0 0 5px; }
 .bracketHeading .eyebrow { margin-bottom: 8px; }
 .summary { margin: 0; color: #666; font-size: 13px; }
@@ -347,7 +350,8 @@
   .actions button { width: 100%; }
   .bracketHeading { align-items: flex-start; flex-direction: column; margin-top: 30px; }
   .bracketHeading h1 { margin-bottom: 5px; }
-  .bracketHeading .secondaryButton { width: 100%; }
+  .bracketActions { width: 100%; flex-direction: column; }
+  .bracketActions button { width: 100%; }
   .confirmActions { flex-direction: column-reverse; }
   .confirmActions button { width: 100%; }
   .rounds { gap: 0; }
