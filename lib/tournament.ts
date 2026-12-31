@@ -383,7 +383,11 @@ export function roundsFor(tournament: Tournament, section: MatchSection): Match[
   const matches = tournament.matches.filter((match) => match.section === section);
   const groups = new Map<number, Match[]>();
   for (const match of matches) groups.set(match.round, [...(groups.get(match.round) ?? []), match]);
-  return [...groups.entries()].sort(([a], [b]) => a - b).map(([, group]) => group);
+  const rounds = [...groups.entries()].sort(([a], [b]) => a - b).map(([, group]) => group);
+  if (section !== "losers") return rounds;
+  let firstVisibleRound = 0;
+  while (firstVisibleRound < rounds.length && rounds[firstVisibleRound].every((match) => match.bye)) firstVisibleRound += 1;
+  return rounds.slice(firstVisibleRound);
 }
 
 export function roundName(section: MatchSection, round: number, total: number): string {
