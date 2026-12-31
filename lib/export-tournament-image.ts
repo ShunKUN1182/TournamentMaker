@@ -298,9 +298,36 @@ export async function createTournamentPng(tournament: Tournament): Promise<Blob>
       })));
     }
 
-    if (layout.section !== "losers") {
-      ctx.strokeStyle = "#b4b4b4";
-      ctx.lineWidth = 1.25;
+    ctx.strokeStyle = "#b4b4b4";
+    ctx.lineWidth = 1.25;
+    if (layout.section === "losers") {
+      for (let roundIndex = 0; roundIndex < positions.length - 1; roundIndex += 1) {
+        const fromMatches = layout.rounds[roundIndex];
+        const toMatches = layout.rounds[roundIndex + 1];
+        for (let targetIndex = 0; targetIndex < toMatches.length; targetIndex += 1) {
+          const targetMatch = toMatches[targetIndex];
+          const target = positions[roundIndex + 1][targetIndex];
+          const sourceIds = [targetMatch.a, targetMatch.b]
+            .flatMap((source) => source?.kind === "winner" ? [source.matchId] : []);
+          for (const sourceId of new Set(sourceIds)) {
+            const sourceIndex = fromMatches.findIndex((match) => match.id === sourceId);
+            const source = positions[roundIndex][sourceIndex];
+            if (!source || !target) continue;
+            const fromX = source.x + cardWidth;
+            const toX = target.x;
+            const middleX = (fromX + toX) / 2;
+            const fromY = source.y + cardHeight / 2;
+            const toY = target.y + cardHeight / 2;
+            ctx.beginPath();
+            ctx.moveTo(fromX, fromY);
+            ctx.lineTo(middleX, fromY);
+            ctx.lineTo(middleX, toY);
+            ctx.lineTo(toX, toY);
+            ctx.stroke();
+          }
+        }
+      }
+    } else {
       for (let roundIndex = 0; roundIndex < positions.length - 1; roundIndex += 1) {
         for (let nextIndex = 0; nextIndex < positions[roundIndex + 1].length; nextIndex += 1) {
           const upper = positions[roundIndex][nextIndex * 2];

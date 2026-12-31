@@ -604,7 +604,9 @@ function BracketSection({ title, section, tournament, onWinner }: {
                 </div>;
               })}</div>
             </div>
-            {index < rounds.length - 1 && section !== "losers" && <Connector matchCount={rounds[0].length} round={index} />}
+            {index < rounds.length - 1 && (section === "losers"
+              ? <LosersConnector fromMatches={matches} toMatches={rounds[index + 1]} baseCount={rounds[0].length} />
+              : <Connector matchCount={rounds[0].length} round={index} />)}
           </Fragment>
         ))}
       </div></div>
@@ -623,6 +625,27 @@ function Connector({ matchCount, round }: { matchCount: number; round: number })
         const bottom = ((index * 2 + 1) * span + span / 2) * rowHeight;
         const middle = (index * span * 2 + span) * rowHeight;
         return <path key={index} d={"M0 " + top + " H16 M0 " + bottom + " H16 M16 " + top + " V" + bottom + " M16 " + middle + " H32"} />;
+      })}
+    </svg>
+  );
+}
+
+function LosersConnector({ fromMatches, toMatches, baseCount }: { fromMatches: Match[]; toMatches: Match[]; baseCount: number }) {
+  const rowHeight = 140;
+  const height = baseCount * rowHeight;
+  return (
+    <svg className={styles.connector} width="32" height={height} aria-hidden="true">
+      {toMatches.flatMap((match) => {
+        const targetIndex = toMatches.indexOf(match);
+        const targetY = (targetIndex + 0.5) * (baseCount / toMatches.length) * rowHeight;
+        const sourceIds = [match.a, match.b]
+          .flatMap((source) => source?.kind === "winner" ? [source.matchId] : []);
+        return [...new Set(sourceIds)].flatMap((sourceId) => {
+          const sourceIndex = fromMatches.findIndex((sourceMatch) => sourceMatch.id === sourceId);
+          if (sourceIndex < 0) return [];
+          const sourceY = (sourceIndex + 0.5) * (baseCount / fromMatches.length) * rowHeight;
+          return [<path key={match.id + "-" + sourceId} d={"M0 " + sourceY + " H16 V" + targetY + " H32"} />];
+        });
       })}
     </svg>
   );
