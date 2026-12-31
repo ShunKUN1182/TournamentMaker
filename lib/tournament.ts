@@ -24,7 +24,27 @@ export type Tournament = {
   format: TournamentFormat;
   teams: Team[];
   matches: Match[];
+  groupStage?: GroupStage;
 };
+
+export type GroupMatch = {
+  id: string;
+  groupIndex: number;
+  teamAId: string;
+  teamBId: string;
+  winnerId: string | null;
+};
+
+export type GroupStage = {
+  groupCount: number;
+  qualifiersPerGroup: 1 | 2;
+  groups: string[][];
+  matches: GroupMatch[];
+  manualQualifiers: Record<string, string[]>;
+};
+
+export type GroupStanding = { team: Team; wins: number; rank: number };
+export type QualificationDecision = { tiedTeams: Team[]; slots: number };
 
 const nextPowerOfTwo = (n: number) => 2 ** Math.ceil(Math.log2(n));
 
@@ -71,11 +91,28 @@ function makeMatch(
 
 export function createTournament(names: string[], format: TournamentFormat): Tournament {
   const teams = names.map((name, i) => ({ id: `team-${i + 1}`, name: name.trim(), seed: i + 1 }));
-  const size = nextPowerOfTwo(teams.length);
-  const bySeed = new Map(teams.map((team) => [team.seed, team]));
+  return createBracketTournament(teams, format);
+}
+
+export function createBracketTournament(teams: Team[], format: TournamentFormat): Tournament {
+  const bracketTeams = teams.map((team, i) => ({ ...team, seed: i + 1 }));
+  const size = nextPowerOfTwo(bracketTeams.length);
+  const bySeed = new Map(bracketTeams.map((team) => [team.seed, team]));
+  if (format === "double" && bracketTeams.length === 2) {
+    const final = makeMatch(
+      "grand-final",
+      "final",
+      0,
+      0,
+      { kind: "team", teamId: bracketTeams[0].id },
+      { kind: "team", teamId: bracketTeams[1].id },
+    );
+    final.label = "Grand Final";
+    return { format, teams: bracketTeams, matches: [final] };
+  }
   // Preserve the requested adjacent input order when every slot is occupied.
   // With BYEs, use standard seed lines so high seeds receive evenly spaced byes.
-  const slots = (teams.length === size
+  const slots = (bracketTeams.length === size
     ? Array.from({ length: size }, (_, index) => index + 1)
     : seedOrder(size)
   ).map((seed) => bySeed.get(seed) ?? null);
@@ -134,7 +171,163 @@ export function createTournament(names: string[], format: TournamentFormat): Tou
     matches.push(final);
   }
 
-  return { format, teams, matches };
+  return { format, teams: bracketTeams, matches };
+}
+
+export function createGroupTournament(
+  names: string[],
+  groupCount: number,
+  qualifiersPerGroup: 1 | 2,
+  playoffFormat: TournamentFormat,
+): Tournament {
+  const teams = names.map((name, index) => ({ id: `team-${index + 1}`, name: name.trim(), seed: index + 1 }));
+  const groups: string[][] = Array.from({ length: groupCount }, () => []);
+  const baseSize = Math.floor(teams.length / groupCount);
+  const extraTeams = teams.length % groupCount;
+  let teamIndex = 0;
+  groups.forEach((group, index) => {
+    const size = baseSize + (index < extraTeams ? 1 : 0);
+    group.push(...teams.slice(teamIndex, teamIndex + size).map((team) => team.id));
+    teamIndex += size;
+  });
+
+  const matches: GroupMatch[] = [];
+  groups.forEach((group, groupIndex) => {
+    for (let a = 0; a < group.length; a += 1) {
+      for (let b = a + 1; b < group.length; b += 1) {
+        matches.push({
+          id: `group-${groupIndex}-match-${a}-${b}`,
+          groupIndex,
+          teamAId: group[a],
+          teamBId: group[b],
+          winnerId: null,
+        });
+      }
+    }
+  });
+
+  return {
+    format: playoffFormat,
+    teams,
+    matches: [],
+    groupStage: { groupCount, qualifiersPerGroup, groups, matches, manualQualifiers: {} },
+  };
+}
+
+export function standingsForGroup(tournament: Tournament, groupIndex: number): GroupStanding[] {
+  const stage = tournament.groupStage;
+  const group = stage?.groups[groupIndex];
+  if (!stage || !group) return [];
+  const wins = new Map(group.map((teamId) => [teamId, 0]));
+  const matches = stage.matches.filter((match) => match.groupIndex === groupIndex);
+  for (const match of matches) if (match.winnerId) wins.set(match.winnerId, (wins.get(match.winnerId) ?? 0) + 1);
+
+  const byWins = [...group].sort((a, b) => (wins.get(b) ?? 0) - (wins.get(a) ?? 0));
+  const standings: GroupStanding[] = [];
+  let rank = 1;
+  for (let start = 0; start < byWins.length;) {
+    const count = wins.get(byWins[start]) ?? 0;
+    const tiedIds: string[] = [];
+    while (start + tiedIds.length < byWins.length && (wins.get(byWins[start + tiedIds.length]) ?? 0) === count) tiedIds.push(byWins[start + tiedIds.length]);
+
+    if (tiedIds.length === 2) {
+      const direct = matches.find((match) =>
+        (match.teamAId === tiedIds[0] && match.teamBId === tiedIds[1]) ||
+        (match.teamAId === tiedIds[1] && match.teamBId === tiedIds[0]),
+      );
+      if (direct?.winnerId) {
+        const first = direct.winnerId;
+        const second = tiedIds.find((id) => id !== first)!;
+        const firstTeam = tournament.teams.find((team) => team.id === first)!;
+        const secondTeam = tournament.teams.find((team) => team.id === second)!;
+        standings.push({ team: firstTeam, wins: count, rank }, { team: secondTeam, wins: count, rank: rank + 1 });
+        rank += 2;
+        start += 2;
+        continue;
+      }
+    }
+
+    for (const id of tiedIds) {
+      const team = tournament.teams.find((item) => item.id === id);
+      if (team) standings.push({ team, wins: count, rank });
+    }
+    rank += tiedIds.length;
+    start += tiedIds.length;
+  }
+  return standings;
+}
+
+export function qualificationForGroup(tournament: Tournament, groupIndex: number): {
+  qualified: Team[];
+  decision: QualificationDecision | null;
+} {
+  const stage = tournament.groupStage;
+  if (!stage) return { qualified: [], decision: null };
+  const standings = standingsForGroup(tournament, groupIndex);
+  const selected = stage.manualQualifiers[String(groupIndex)] ?? [];
+  const qualified: Team[] = [];
+  let slots: number = stage.qualifiersPerGroup;
+
+  for (let start = 0; start < standings.length && slots > 0;) {
+    const rank = standings[start].rank;
+    const tied = standings.slice(start).filter((standing) => standing.rank === rank).map((standing) => standing.team);
+    if (tied.length <= slots) {
+      qualified.push(...tied);
+      slots -= tied.length;
+    } else {
+      const validSelected = selected.filter((id) => tied.some((team) => team.id === id));
+      if (validSelected.length === slots) qualified.push(...validSelected.map((id) => tied.find((team) => team.id === id)!));
+      else return { qualified, decision: { tiedTeams: tied, slots } };
+      slots = 0;
+    }
+    start += tied.length;
+  }
+  return { qualified, decision: null };
+}
+
+function updatePlayoffBracket(tournament: Tournament): Tournament {
+  const stage = tournament.groupStage;
+  if (!stage || stage.matches.some((match) => !match.winnerId)) return { ...tournament, matches: [] };
+  const assessments = stage.groups.map((_, index) => qualificationForGroup(tournament, index));
+  if (assessments.some((assessment) => assessment.decision)) return { ...tournament, matches: [] };
+  const qualifiers: Team[] = [];
+  for (let groupIndex = 0; groupIndex < assessments.length; groupIndex += 2) {
+    const first = assessments[groupIndex].qualified;
+    const second = assessments[groupIndex + 1]?.qualified;
+    if (second?.length && first.length > 1 && second.length > 1) {
+      qualifiers.push(first[0], second[1], second[0], first[1]);
+      qualifiers.push(...first.slice(2), ...second.slice(2));
+    } else if (second?.length) {
+      qualifiers.push(first[0], second[0], ...first.slice(1), ...second.slice(1));
+    } else {
+      qualifiers.push(...first);
+    }
+  }
+  if (qualifiers.length < 2) return { ...tournament, matches: [] };
+
+  const generated = createBracketTournament(qualifiers, tournament.format);
+  const oldMatches = new Map(tournament.matches.map((match) => [match.id, match]));
+  const matches = generated.matches.map((match) => {
+    const old = oldMatches.get(match.id);
+    return old ? { ...match, teamA: old.teamA, teamB: old.teamB, winnerId: old.winnerId, bye: old.bye } : match;
+  });
+  return recalculate({ ...tournament, matches }, {});
+}
+
+export function setGroupMatchWinner(tournament: Tournament, matchId: string, teamId: string): Tournament {
+  if (!tournament.groupStage) return tournament;
+  const matches = tournament.groupStage.matches.map((match) =>
+    match.id === matchId && (match.teamAId === teamId || match.teamBId === teamId)
+      ? { ...match, winnerId: teamId }
+      : match,
+  );
+  return updatePlayoffBracket({ ...tournament, groupStage: { ...tournament.groupStage, matches } });
+}
+
+export function setGroupQualifiers(tournament: Tournament, groupIndex: number, teamIds: string[]): Tournament {
+  if (!tournament.groupStage) return tournament;
+  const manualQualifiers = { ...tournament.groupStage.manualQualifiers, [String(groupIndex)]: teamIds };
+  return updatePlayoffBracket({ ...tournament, groupStage: { ...tournament.groupStage, manualQualifiers } });
 }
 
 export function recalculate(tournament: Tournament, selected: Record<string, string>): Tournament {

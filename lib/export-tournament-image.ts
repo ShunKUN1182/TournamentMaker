@@ -1,6 +1,8 @@
 import {
   roundName,
+  qualificationForGroup,
   roundsFor,
+  standingsForGroup,
   type Match,
   type MatchSection,
   type Team,
@@ -12,6 +14,7 @@ const rowHeight = 144;
 const columnWidth = 280;
 const cardWidth = 238;
 const cardHeight = 112;
+const groupCardHeight = 90;
 
 type BracketLayout = {
   section: MatchSection;
@@ -111,15 +114,26 @@ function drawMatch(
 }
 
 export async function createTournamentPng(tournament: Tournament): Promise<Blob> {
-  const sections: Array<{ section: MatchSection; title: string }> = tournament.format === "single"
-    ? [{ section: "single", title: "トーナメント" }]
-    : [
-        { section: "winners", title: "Winners Bracket（勝者側）" },
-        { section: "losers", title: "Losers Bracket（敗者側）" },
-        { section: "final", title: "Grand Final（1試合）" },
-      ];
+  const sections: Array<{ section: MatchSection; title: string }> = tournament.groupStage && tournament.matches.length === 0
+    ? []
+    : tournament.format === "single"
+      ? [{ section: "single", title: tournament.groupStage ? "決勝トーナメント" : "トーナメント" }]
+      : [
+          ...(tournament.matches.some((match) => match.section === "winners") ? [{ section: "winners" as const, title: "Winners Bracket（勝者側）" }] : []),
+          ...(tournament.matches.some((match) => match.section === "losers") ? [{ section: "losers" as const, title: "Losers Bracket（敗者側）" }] : []),
+          ...(tournament.matches.some((match) => match.section === "final") ? [{ section: "final" as const, title: "Grand Final（1試合）" }] : []),
+        ];
 
   let nextTop = 190;
+  let groupSectionHeight = 0;
+  if (tournament.groupStage) {
+    const groupRows = Math.ceil(tournament.groupStage.groups.length / 2);
+    const maxTeams = Math.max(...tournament.groupStage.groups.map((group) => group.length));
+    const maxMatches = Math.max(...tournament.groupStage.groups.map((group, index) => tournament.groupStage!.matches.filter((match) => match.groupIndex === index).length));
+    const cardHeightForGroups = groupCardHeight + maxTeams * 22 + maxMatches * 22;
+    groupSectionHeight = 62 + groupRows * (cardHeightForGroups + 16);
+    nextTop += groupSectionHeight + 42;
+  }
   const layouts: BracketLayout[] = sections.map(({ section, title }) => {
     const rounds = roundsFor(tournament, section);
     const rows = rounds[0]?.length ?? 1;
@@ -128,7 +142,7 @@ export async function createTournamentPng(tournament: Tournament): Promise<Blob>
     return layout;
   });
 
-  const columnCount = Math.max(1, ...layouts.map((layout) => layout.rounds.length));
+  const columnCount = Math.max(tournament.groupStage ? 2 : 1, ...layouts.map((layout) => layout.rounds.length));
   const width = margin * 2 + columnCount * columnWidth - (columnWidth - cardWidth);
   const height = nextTop - 42 + margin;
   const scale = 2;
@@ -150,7 +164,10 @@ export async function createTournamentPng(tournament: Tournament): Promise<Blob>
   ctx.fillText("トーナメント表", margin, 67);
   ctx.font = "14px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
   ctx.fillStyle = "#666666";
-  ctx.fillText(`${tournament.format === "single" ? "シングルエリミネーション" : "ダブルエリミネーション"}　/　${tournament.teams.length}チーム`, margin, 94);
+  const groupSummary = tournament.groupStage
+    ? `グループリーグ ${tournament.groupStage.groupCount}組・上位${tournament.groupStage.qualifiersPerGroup}チーム通過 → `
+    : "";
+  ctx.fillText(`${groupSummary}${tournament.format === "single" ? "シングルエリミネーション" : "ダブルエリミネーション"}　/　${tournament.teams.length}チーム`, margin, 94);
 
   const champion = resolveWinner(tournament);
   ctx.fillStyle = champion ? "#f3f7f2" : "#fafafa";
@@ -171,6 +188,81 @@ export async function createTournamentPng(tournament: Tournament): Promise<Blob>
     ctx.fillStyle = "#46634a";
     ctx.fillText("優勝決定", width - margin - 16, 150);
     ctx.textAlign = "left";
+  }
+
+  if (tournament.groupStage) {
+    const groupTop = 190;
+    const groups = tournament.groupStage.groups;
+    const maxTeams = Math.max(...groups.map((group) => group.length));
+    const maxMatches = Math.max(...groups.map((_, index) => tournament.groupStage!.matches.filter((match) => match.groupIndex === index).length));
+    const groupCardHeightValue = groupCardHeight + maxTeams * 22 + maxMatches * 22;
+    ctx.font = "bold 18px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+    ctx.fillStyle = "#222222";
+    ctx.fillText("グループリーグ", margin, groupTop + 22);
+    ctx.strokeStyle = "#d6d6d6";
+    ctx.beginPath();
+    ctx.moveTo(margin, groupTop + 38);
+    ctx.lineTo(width - margin, groupTop + 38);
+    ctx.stroke();
+
+    groups.forEach((group, groupIndex) => {
+      const x = margin + (groupIndex % 2) * columnWidth;
+      const y = groupTop + 52 + Math.floor(groupIndex / 2) * (groupCardHeightValue + 16);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(x, y, cardWidth, groupCardHeightValue);
+      ctx.strokeStyle = "#d5d5d5";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x + 0.5, y + 0.5, cardWidth - 1, groupCardHeightValue - 1);
+      ctx.font = "bold 13px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+      ctx.fillStyle = "#222222";
+      ctx.textAlign = "left";
+      ctx.fillText(`グループ ${String.fromCharCode(65 + groupIndex)}`, x + 10, y + 19);
+
+      const standings = standingsForGroup(tournament, groupIndex);
+      const assessment = qualificationForGroup(tournament, groupIndex);
+      ctx.font = "bold 10px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+      ctx.fillStyle = "#777777";
+      ctx.fillText("順位", x + 10, y + 38);
+      ctx.fillText("チーム", x + 50, y + 38);
+      ctx.fillText("勝", x + 174, y + 38);
+      ctx.fillText("通過", x + 207, y + 38);
+      standings.forEach((standing, index) => {
+        const rowY = y + 57 + index * 22;
+        const tied = standings.filter((item) => item.rank === standing.rank).length > 1;
+        const needsChoice = assessment.decision?.tiedTeams.some((team) => team.id === standing.team.id) ?? false;
+        const selected = tournament.groupStage!.manualQualifiers[String(groupIndex)]?.includes(standing.team.id) ?? false;
+        const passed = assessment.qualified.some((team) => team.id === standing.team.id);
+        ctx.font = "11px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+        ctx.fillStyle = "#444444";
+        ctx.fillText(`${standing.rank}位${tied ? "同" : ""}`, x + 10, rowY);
+        drawText(ctx, standing.team.name, x + 58, rowY, 104);
+        ctx.textAlign = "center";
+        ctx.fillText(String(standing.wins), x + 180, rowY);
+        ctx.textAlign = "right";
+        ctx.fillStyle = passed ? "#46634a" : needsChoice ? selected ? "#46634a" : "#8a5b18" : "#999999";
+        ctx.fillText(passed || selected ? "通過" : needsChoice ? "選択" : "—", x + cardWidth - 10, rowY);
+        ctx.textAlign = "left";
+      });
+
+      const fixtureTop = y + 66 + maxTeams * 22;
+      ctx.font = "bold 10px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+      ctx.fillStyle = "#777777";
+      ctx.fillText("対戦結果", x + 10, fixtureTop);
+      const groupMatches = tournament.groupStage!.matches.filter((match) => match.groupIndex === groupIndex);
+      groupMatches.forEach((match, matchIndex) => {
+        const teamA = tournament.teams.find((team) => team.id === match.teamAId);
+        const teamB = tournament.teams.find((team) => team.id === match.teamBId);
+        if (!teamA || !teamB) return;
+        const rowY = fixtureTop + 20 + matchIndex * 22;
+        ctx.font = "10px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+        ctx.fillStyle = "#555555";
+        drawText(ctx, `${teamA.name} vs ${teamB.name}`, x + 10, rowY, 165);
+        ctx.textAlign = "right";
+        ctx.fillStyle = "#46634a";
+        ctx.fillText(match.winnerId ? (match.winnerId === teamA.id ? "左 勝ち" : "右 勝ち") : "未確定", x + cardWidth - 10, rowY);
+        ctx.textAlign = "left";
+      });
+    });
   }
 
   const losses = getLosses(tournament);

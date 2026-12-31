@@ -6,11 +6,18 @@ import styles from "./page.module.css";
 import { createTournamentPng, downloadTournamentPng } from "@/lib/export-tournament-image";
 import {
   createTournament,
+  createGroupTournament,
   openingPosition,
+  qualificationForGroup,
   recalculate,
   roundName,
   roundsFor,
+  setGroupMatchWinner,
+  setGroupQualifiers,
   setWinner,
+  standingsForGroup,
+  type GroupMatch,
+  type GroupStage,
   type Match,
   type MatchSection,
   type Tournament,
@@ -18,6 +25,7 @@ import {
 } from "@/lib/tournament";
 
 type Step = "setup" | "teams" | "bracket";
+type TournamentMode = TournamentFormat | "groups";
 const TOURNAMENT_STORAGE_KEY = "tournament-maker-current-tournament";
 const formatNames: Record<TournamentFormat, string> = {
   single: "シングルエリミネーション",
@@ -27,13 +35,16 @@ const formatNames: Record<TournamentFormat, string> = {
 export default function Home() {
   const [step, setStep] = useState<Step>("setup");
   const [count, setCount] = useState(8);
-  const [format, setFormat] = useState<TournamentFormat>("single");
+  const [format, setFormat] = useState<TournamentMode>("single");
+  const [playoffFormat, setPlayoffFormat] = useState<TournamentFormat>("single");
+  const [groupCount, setGroupCount] = useState(2);
+  const [qualifiersPerGroup, setQualifiersPerGroup] = useState<1 | 2>(1);
   const [names, setNames] = useState<string[]>(Array.from({ length: 8 }, (_, i) => "チーム" + (i + 1)));
   const [errors, setErrors] = useState<number[]>([]);
   const [tournament, setTournament] = useState<Tournament | null>(null);
   const [storageReady, setStorageReady] = useState(false);
   const [finishConfirmationOpen, setFinishConfirmationOpen] = useState(false);
-  const [pendingResultChange, setPendingResultChange] = useState<{ matchId: string; teamId: string } | null>(null);
+  const [pendingResultChange, setPendingResultChange] = useState<{ kind: "bracket" | "group"; matchId: string; teamId: string } | null>(null);
   const [exportingImage, setExportingImage] = useState(false);
   const [exportError, setExportError] = useState("");
   const [imagePreview, setImagePreview] = useState<{ blob: Blob; url: string } | null>(null);
@@ -51,6 +62,12 @@ export default function Home() {
           setCount(parsed.teams.length);
           setNames(parsed.teams.map((team) => team.name));
           setFormat(parsed.format);
+          if (parsed.groupStage) setFormat("groups");
+          setPlayoffFormat(parsed.format);
+          if (parsed.groupStage) {
+            setGroupCount(parsed.groupStage.groupCount);
+            setQualifiersPerGroup(parsed.groupStage.qualifiersPerGroup);
+          }
           setStep("bracket");
         } else {
           window.localStorage.removeItem(TOURNAMENT_STORAGE_KEY);
@@ -94,13 +111,17 @@ export default function Home() {
 
   const updateCount = (value: number) => {
     setCount(value);
+    setGroupCount(Math.min(Math.max(2, Math.ceil(value / 4)), Math.floor(value / 2)));
     setNames((current) => Array.from({ length: value }, (_, i) => current[i] ?? "チーム" + (i + 1)));
   };
   const create = () => {
     const invalid = names.slice(0, count).flatMap((name, index) => name.trim() ? [] : [index]);
     setErrors(invalid);
     if (invalid.length) return;
-    setTournament(recalculate(createTournament(names.slice(0, count), format), {}));
+    const nextTournament = format === "groups"
+      ? createGroupTournament(names.slice(0, count), groupCount, qualifiersPerGroup, playoffFormat)
+      : createTournament(names.slice(0, count), format);
+    setTournament(recalculate(nextTournament, {}));
     setStep("bracket");
   };
   const finishTournament = () => {
@@ -131,37 +152,49 @@ export default function Home() {
       const match = tournament.matches.find((item) => item.id === id);
       if (!match || match.winnerId === teamId) return;
       if (match.winnerId) {
-        setPendingResultChange({ matchId: id, teamId });
+        setPendingResultChange({ kind: "bracket", matchId: id, teamId });
         return;
       }
       setTournament(setWinner(tournament, id, teamId));
     };
+    const setGroupWinner = (id: string, teamId: string) => {
+      const match = tournament.groupStage?.matches.find((item) => item.id === id);
+      if (!match || match.winnerId === teamId) return;
+      if (match.winnerId) {
+        setPendingResultChange({ kind: "group", matchId: id, teamId });
+        return;
+      }
+      setTournament(setGroupMatchWinner(tournament, id, teamId));
+    };
     const confirmResultChange = () => {
       if (!pendingResultChange) return;
-      setTournament(setWinner(tournament, pendingResultChange.matchId, pendingResultChange.teamId));
+      setTournament(pendingResultChange.kind === "group"
+        ? setGroupMatchWinner(tournament, pendingResultChange.matchId, pendingResultChange.teamId)
+        : setWinner(tournament, pendingResultChange.matchId, pendingResultChange.teamId));
       setPendingResultChange(null);
     };
     return (
       <main className={styles.shell}>
         <Header />
         <section className={styles.bracketHeading}>
-          <div><p className={styles.eyebrow}>TOURNAMENT</p><h1>トーナメント表</h1><p className={styles.summary}>{formatNames[tournament.format]}　/　{tournament.teams.length}チーム</p></div>
+          <div><p className={styles.eyebrow}>TOURNAMENT</p><h1>トーナメント表</h1><p className={styles.summary}>{`${tournament.groupStage ? `グループリーグ ${tournament.groupStage.groupCount}組・上位${tournament.groupStage.qualifiersPerGroup}チーム通過 → ${formatNames[tournament.format]}` : formatNames[tournament.format]}　/　${tournament.teams.length}チーム`}</p></div>
           <div className={styles.bracketActions}>
             <button className={styles.secondaryButton} onClick={exportImage} disabled={exportingImage}>{exportingImage ? "画像を作成中…" : "画像を保存"}</button>
             <button className={styles.secondaryButton} onClick={() => setFinishConfirmationOpen(true)}>大会を終了する</button>
           </div>
         </section>
         {exportError && <p className={styles.exportError} role="alert">{exportError}</p>}
-        <Champion tournament={tournament} />
-        {tournament.format === "single" ? (
-          <BracketSection title="トーナメント" section="single" tournament={tournament} onWinner={setMatchWinner} />
+        {(!tournament.groupStage || tournament.matches.length > 0) && <Champion tournament={tournament} />}
+        {tournament.groupStage && <GroupStagePanel tournament={tournament} onWinner={setGroupWinner} onQualifiers={(index, ids) => setTournament(setGroupQualifiers(tournament, index, ids))} />}
+        {tournament.matches.length > 0 && (tournament.format === "single" ? (
+          <BracketSection title={tournament.groupStage ? "決勝トーナメント" : "トーナメント"} section="single" tournament={tournament} onWinner={setMatchWinner} />
         ) : (
           <>
-            <BracketSection title="Winners Bracket（勝者側）" section="winners" tournament={tournament} onWinner={setMatchWinner} />
-            <BracketSection title="Losers Bracket（敗者側）" section="losers" tournament={tournament} onWinner={setMatchWinner} />
-            <BracketSection title="Grand Final（1試合）" section="final" tournament={tournament} onWinner={setMatchWinner} />
+            {tournament.matches.some((match) => match.section === "winners") && <BracketSection title="Winners Bracket（勝者側）" section="winners" tournament={tournament} onWinner={setMatchWinner} />}
+            {tournament.matches.some((match) => match.section === "losers") && <BracketSection title="Losers Bracket（敗者側）" section="losers" tournament={tournament} onWinner={setMatchWinner} />}
+            {tournament.matches.some((match) => match.section === "final") && <BracketSection title="Grand Final（1試合）" section="final" tournament={tournament} onWinner={setMatchWinner} />}
           </>
-        )}
+        ))}
         <p className={styles.help}>チーム名を選ぶと勝者を確定できます。確定後も、同じ試合で勝者を選び直せます。</p>
         {finishConfirmationOpen && (
           <div
@@ -204,7 +237,7 @@ export default function Home() {
           >
             <section className={styles.confirmDialog}>
               <h2 id="result-change-confirmation-title">試合結果を変更してよろしいですか？</h2>
-              <p>後続の対戦相手や登録済みの勝敗が変わる場合があります。</p>
+              <p>{pendingResultChange.kind === "group" ? "グループ順位や決勝トーナメントの通過者が変わる場合があります。" : "後続の対戦相手や登録済みの勝敗が変わる場合があります。"}</p>
               <div className={styles.confirmActions}>
                 <button className={styles.secondaryButton} onClick={() => setPendingResultChange(null)}>変更しない</button>
                 <button className={styles.primaryButton} onClick={confirmResultChange}>変更する</button>
@@ -261,13 +294,35 @@ export default function Home() {
           </select>
           <fieldset className={styles.formatFieldset}>
             <legend className={styles.fieldLabel}>トーナメント形式</legend>
-            {(["single", "double"] as const).map((value) => (
+            {(["single", "double", "groups"] as const).map((value) => (
               <label className={styles.radioRow} key={value}>
                 <input type="radio" name="format" value={value} checked={format === value} onChange={() => setFormat(value)} />
-                <span><strong>{formatNames[value]}</strong><small>{value === "single" ? "1敗で敗退します。" : "2敗で敗退します。決勝は1試合です。"}</small></span>
+                <span><strong>{value === "groups" ? "グループリーグからトーナメント" : formatNames[value]}</strong><small>{value === "single" ? "1敗で敗退します。" : value === "double" ? "2敗で敗退します。決勝は1試合です。" : "総当たりの順位から決勝トーナメントへ進みます。"}</small></span>
               </label>
             ))}
           </fieldset>
+          {format === "groups" && (
+            <div className={styles.groupSetup}>
+              <label className={styles.fieldLabel} htmlFor="group-count">グループ数</label>
+              <select id="group-count" className={styles.select} value={groupCount} onChange={(event) => setGroupCount(Number(event.target.value))}>
+                {Array.from({ length: Math.max(1, Math.floor(count / 2) - 1) }, (_, index) => index + 2).map((value) => <option key={value} value={value}>{value}グループ</option>)}
+              </select>
+              <p className={styles.groupSetupHelp}>チームは各グループに均等に分かれ、余りは先のグループから1チームずつ加わります。</p>
+              <label className={styles.fieldLabel} htmlFor="qualifiers-per-group">各グループからの通過人数</label>
+              <select id="qualifiers-per-group" className={styles.select} value={qualifiersPerGroup} onChange={(event) => setQualifiersPerGroup(Number(event.target.value) as 1 | 2)}>
+                <option value={1}>1位のみ</option><option value={2}>1位・2位</option>
+              </select>
+              <fieldset className={styles.formatFieldset}>
+                <legend className={styles.fieldLabel}>決勝トーナメント形式</legend>
+                {(["single", "double"] as const).map((value) => (
+                  <label className={styles.radioRow} key={value}>
+                    <input type="radio" name="playoff-format" value={value} checked={playoffFormat === value} onChange={() => setPlayoffFormat(value)} />
+                    <span><strong>{formatNames[value]}</strong><small>{value === "single" ? "1敗で敗退します。" : "2敗で敗退します。決勝は1試合です。"}</small></span>
+                  </label>
+                ))}
+              </fieldset>
+            </div>
+          )}
           <button className={styles.primaryButton} onClick={() => setStep("teams")}>チーム名を入力する</button>
         </section>
       ) : (
@@ -306,7 +361,23 @@ function isTournament(value: unknown): value is Tournament {
       ["single", "winners", "losers", "final"].includes(match.section) && typeof match.round === "number" && typeof match.index === "number" &&
       typeof match.label === "string" && (match.winnerId === null || typeof match.winnerId === "string") &&
       (match.teamA === null || isTeam(match.teamA)) && (match.teamB === null || isTeam(match.teamB)) &&
-      typeof match.bye === "boolean" && (match.a === null || isSource(match.a)) && (match.b === null || isSource(match.b)));
+      typeof match.bye === "boolean" && (match.a === null || isSource(match.a)) && (match.b === null || isSource(match.b))) &&
+    (candidate.groupStage === undefined || isGroupStage(candidate.groupStage));
+}
+
+function isGroupStage(value: unknown): value is GroupStage {
+  if (!value || typeof value !== "object") return false;
+  const stage = value as Partial<GroupStage>;
+  if (typeof stage.groupCount !== "number" || stage.groupCount < 2 || stage.groupCount > 8 ||
+    (stage.qualifiersPerGroup !== 1 && stage.qualifiersPerGroup !== 2) ||
+    !Array.isArray(stage.groups) || stage.groups.length !== stage.groupCount ||
+    !stage.groups.every((group) => Array.isArray(group) && group.length >= 2 && group.every((id) => typeof id === "string")) ||
+    !Array.isArray(stage.matches) || !stage.matches.every((match) => match && typeof match.id === "string" && Number.isInteger(match.groupIndex) &&
+      match.groupIndex >= 0 && match.groupIndex < stage.groupCount! && typeof match.teamAId === "string" && typeof match.teamBId === "string" &&
+      match.teamAId !== match.teamBId && stage.groups![match.groupIndex]?.includes(match.teamAId) && stage.groups![match.groupIndex]?.includes(match.teamBId) &&
+      (match.winnerId === null || match.winnerId === match.teamAId || match.winnerId === match.teamBId)) ||
+    !stage.manualQualifiers || typeof stage.manualQualifiers !== "object" || Array.isArray(stage.manualQualifiers)) return false;
+  return Object.values(stage.manualQualifiers).every((ids) => Array.isArray(ids) && ids.every((id) => typeof id === "string"));
 }
 
 function isTeam(value: unknown): value is Tournament["teams"][number] {
@@ -384,6 +455,122 @@ function Champion({ tournament }: { tournament: Tournament }) {
         </div>
       )}
     </>
+  );
+}
+
+function GroupStagePanel({ tournament, onWinner, onQualifiers }: {
+  tournament: Tournament;
+  onWinner: (matchId: string, teamId: string) => void;
+  onQualifiers: (groupIndex: number, teamIds: string[]) => void;
+}) {
+  const [editingTieBreaks, setEditingTieBreaks] = useState<Record<number, boolean>>({});
+  const stage = tournament.groupStage;
+  if (!stage) return null;
+  const allComplete = stage.matches.every((match) => match.winnerId);
+  return (
+    <section className={styles.groupStageSection}>
+      <h2>グループリーグ</h2>
+      <p className={styles.groupIntro}>各グループ内で1回ずつ総当たりを行います。勝利数で順位を決め、2チーム同率の場合は直接対戦の勝者を上位にします。</p>
+      <div className={styles.groupGrid}>
+        {stage.groups.map((teamIds, groupIndex) => {
+          const standings = standingsForGroup(tournament, groupIndex);
+          const groupMatches = stage.matches.filter((match) => match.groupIndex === groupIndex);
+          const groupComplete = groupMatches.every((match) => match.winnerId);
+          const qualification = groupComplete ? qualificationForGroup(tournament, groupIndex) : { qualified: [], decision: null };
+          const baseQualification = groupComplete
+            ? qualificationForGroup({
+                ...tournament,
+                groupStage: { ...stage, manualQualifiers: { ...stage.manualQualifiers, [String(groupIndex)]: [] } },
+              }, groupIndex)
+            : { qualified: [], decision: null };
+          const editing = Boolean(editingTieBreaks[groupIndex]);
+          const decision = qualification.decision ?? (editing ? baseQualification.decision : null);
+          const selected = (stage.manualQualifiers[String(groupIndex)] ?? []).filter((id) =>
+            decision?.tiedTeams.some((team) => team.id === id),
+          );
+          const passedIds = new Set(qualification.qualified.map((team) => team.id));
+          const tiedIds = new Set(decision?.tiedTeams.map((team) => team.id) ?? []);
+          const setSelected = (teamId: string, checked: boolean) => {
+            if (!decision) return;
+            const next = checked
+              ? [...selected, teamId].slice(0, decision.slots)
+              : selected.filter((id) => id !== teamId);
+            onQualifiers(groupIndex, next);
+          };
+          return (
+            <article className={styles.groupCard} key={groupIndex}>
+              <h3>グループ {String.fromCharCode(65 + groupIndex)}</h3>
+              <div className={styles.groupTableScroll}>
+                <table className={styles.groupTable}>
+                  <thead><tr><th>順位</th><th>チーム</th><th>勝</th><th>通過</th></tr></thead>
+                  <tbody>{standings.map((standing) => {
+                    const isTied = standings.filter((item) => item.rank === standing.rank).length > 1;
+                    const manualChoice = decision && tiedIds.has(standing.team.id);
+                    return (
+                      <tr key={standing.team.id}>
+                        <td>{standing.rank}位{isTied && <small className={styles.tieLabel}>同率</small>}</td>
+                        <td>{standing.team.name}</td>
+                        <td>{standing.wins}</td>
+                        <td>
+                          {manualChoice ? (
+                            <label className={styles.qualifierChoice}>
+                              <input type="checkbox" checked={selected.includes(standing.team.id)} onChange={(event) => setSelected(standing.team.id, event.target.checked)} />
+                              選択
+                            </label>
+                          ) : groupComplete && passedIds.has(standing.team.id) ? "通過" : "—"}
+                        </td>
+                      </tr>
+                    );
+                  })}</tbody>
+                </table>
+              </div>
+              {groupComplete && decision && (
+                <p className={styles.tieBreakPrompt}>
+                  同率の通過枠があるため、{decision.slots}チームを選択してください（{selected.length}/{decision.slots}）。
+                  {editing && selected.length === decision.slots && <button className={styles.tieConfirmButton} onClick={() => setEditingTieBreaks((current) => ({ ...current, [groupIndex]: false }))}>この選択で確定</button>}
+                </p>
+              )}
+              {groupComplete && !decision && baseQualification.decision && !editing && !tournament.matches.some((match) => match.winnerId && !match.bye) && (
+                <button className={styles.tieEditButton} onClick={() => setEditingTieBreaks((current) => ({ ...current, [groupIndex]: true }))}>同率通過者を変更</button>
+              )}
+              <div className={styles.groupMatchList}>
+                {groupMatches.map((match, matchIndex) => (
+                  <GroupMatchCard key={match.id} match={match} index={matchIndex} tournament={tournament} onWinner={onWinner} />
+                ))}
+              </div>
+            </article>
+          );
+        })}
+      </div>
+      {!allComplete && <p className={styles.playoffPending}>グループリーグの全試合が確定すると、順位に応じて決勝トーナメントが作成されます。</p>}
+    </section>
+  );
+}
+
+function GroupMatchCard({ match, index, tournament, onWinner }: {
+  match: GroupMatch; index: number; tournament: Tournament; onWinner: (matchId: string, teamId: string) => void;
+}) {
+  const teamA = tournament.teams.find((team) => team.id === match.teamAId);
+  const teamB = tournament.teams.find((team) => team.id === match.teamBId);
+  if (!teamA || !teamB) return null;
+  return (
+    <article className={styles.groupMatch}>
+      <span className={styles.groupMatchLabel}>試合 {index + 1}</span>
+      {[teamA, teamB].map((team) => {
+        const winner = match.winnerId === team.id;
+        const loser = Boolean(match.winnerId && !winner);
+        return (
+          <button
+            key={team.id}
+            className={styles.groupTeamSlot + (winner ? " " + styles.groupWinner : "") + (loser ? " " + styles.groupLoser : "")}
+            onClick={() => onWinner(match.id, team.id)}
+          >
+            <span>{team.name}</span><b>{winner ? "勝者" : loser ? "敗北" : ""}</b>
+          </button>
+        );
+      })}
+      <span className={styles.groupMatchState}>{match.winnerId ? "確定・変更可" : "未確定"}</span>
+    </article>
   );
 }
 
