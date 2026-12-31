@@ -110,7 +110,7 @@ function drawMatch(
   ctx.fillText(match.bye ? "不戦勝" : match.winnerId ? "確定・変更可" : match.teamA && match.teamB ? "未確定" : "対戦相手確定待ち", x + 10, y + 103);
 }
 
-export async function saveTournamentAsPng(tournament: Tournament): Promise<void> {
+export async function createTournamentPng(tournament: Tournament): Promise<Blob> {
   const sections: Array<{ section: MatchSection; title: string }> = tournament.format === "single"
     ? [{ section: "single", title: "トーナメント" }]
     : [
@@ -246,6 +246,10 @@ export async function saveTournamentAsPng(tournament: Tournament): Promise<void>
   const blob = await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob((result) => result ? resolve(result) : reject(new Error("PNG export failed")), "image/png");
   });
+  return blob;
+}
+
+export function downloadTournamentPng(blob: Blob): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;

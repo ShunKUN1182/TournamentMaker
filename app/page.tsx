@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Fragment } from "react";
 import styles from "./page.module.css";
-import { saveTournamentAsPng } from "@/lib/export-tournament-image";
+import { createTournamentPng, downloadTournamentPng } from "@/lib/export-tournament-image";
 import {
   createTournament,
   openingPosition,
@@ -36,8 +36,10 @@ export default function Home() {
   const [pendingResultChange, setPendingResultChange] = useState<{ matchId: string; teamId: string } | null>(null);
   const [exportingImage, setExportingImage] = useState(false);
   const [exportError, setExportError] = useState("");
+  const [imagePreview, setImagePreview] = useState<{ blob: Blob; url: string } | null>(null);
   const finishConfirmationRef = useRef<HTMLDivElement>(null);
   const resultChangeConfirmationRef = useRef<HTMLDivElement>(null);
+  const imagePreviewRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     try {
@@ -83,6 +85,13 @@ export default function Home() {
     if (pendingResultChange) resultChangeConfirmationRef.current?.focus();
   }, [pendingResultChange]);
 
+  useEffect(() => {
+    if (imagePreview) imagePreviewRef.current?.focus();
+    return () => {
+      if (imagePreview) URL.revokeObjectURL(imagePreview.url);
+    };
+  }, [imagePreview]);
+
   const updateCount = (value: number) => {
     setCount(value);
     setNames((current) => Array.from({ length: value }, (_, i) => current[i] ?? "チーム" + (i + 1)));
@@ -110,7 +119,8 @@ export default function Home() {
       setExportingImage(true);
       setExportError("");
       try {
-        await saveTournamentAsPng(tournament);
+        const blob = await createTournamentPng(tournament);
+        setImagePreview({ blob, url: URL.createObjectURL(blob) });
       } catch {
         setExportError("画像を保存できませんでした。もう一度お試しください。");
       } finally {
@@ -198,6 +208,39 @@ export default function Home() {
               <div className={styles.confirmActions}>
                 <button className={styles.secondaryButton} onClick={() => setPendingResultChange(null)}>変更しない</button>
                 <button className={styles.primaryButton} onClick={confirmResultChange}>変更する</button>
+              </div>
+            </section>
+          </div>
+        )}
+        {imagePreview && (
+          <div
+            ref={imagePreviewRef}
+            className={styles.confirmOverlay}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="image-preview-title"
+            tabIndex={-1}
+            onClick={(event) => {
+              if (event.target === event.currentTarget) setImagePreview(null);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") setImagePreview(null);
+            }}
+          >
+            <section className={styles.imagePreviewDialog}>
+              <h2 id="image-preview-title">この画像を保存しますか？</h2>
+              <div className={styles.imagePreviewFrame}>
+                <img className={styles.imagePreview} src={imagePreview.url} alt="現在の大会進捗をまとめた PNG のプレビュー" />
+              </div>
+              <div className={styles.confirmActions}>
+                <button className={styles.secondaryButton} onClick={() => setImagePreview(null)}>キャンセル</button>
+                <button
+                  className={styles.primaryButton}
+                  onClick={() => {
+                    downloadTournamentPng(imagePreview.blob);
+                    setImagePreview(null);
+                  }}
+                >保存する</button>
               </div>
             </section>
           </div>
