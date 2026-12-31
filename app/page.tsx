@@ -133,6 +133,7 @@ export default function Home() {
     setTournament(null);
     setStep("setup");
     setErrors([]);
+    setFinishConfirmationOpen(false);
   };
 
   if (step === "bracket" && tournament) {
