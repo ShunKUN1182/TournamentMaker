@@ -26,6 +26,7 @@ import {
 
 type Step = "setup" | "teams" | "bracket";
 type TournamentMode = TournamentFormat | "groups";
+const MAX_TEAMS = 32;
 const TOURNAMENT_STORAGE_KEY = "tournament-maker-current-tournament";
 const formatNames: Record<TournamentFormat, string> = {
   single: "シングルエリミネーション",
@@ -291,7 +292,7 @@ export default function Home() {
           <p className={styles.eyebrow}>SETUP / 01</p><h1>大会を設定</h1>
           <label className={styles.fieldLabel} htmlFor="team-count">参加チーム数</label>
           <select id="team-count" className={styles.select} value={count} onChange={(event) => updateCount(Number(event.target.value))}>
-            {Array.from({ length: 13 }, (_, i) => i + 4).map((n) => <option key={n} value={n}>{n}チーム</option>)}
+            {Array.from({ length: MAX_TEAMS - 3 }, (_, i) => i + 4).map((n) => <option key={n} value={n}>{n}チーム</option>)}
           </select>
           <fieldset className={styles.formatFieldset}>
             <legend className={styles.fieldLabel}>トーナメント形式</legend>
@@ -356,7 +357,7 @@ function isTournament(value: unknown): value is Tournament {
   if (!value || typeof value !== "object") return false;
   const candidate = value as Partial<Tournament>;
   return (candidate.format === "single" || candidate.format === "double") &&
-    Array.isArray(candidate.teams) && candidate.teams.length >= 4 && candidate.teams.length <= 16 &&
+    Array.isArray(candidate.teams) && candidate.teams.length >= 4 && candidate.teams.length <= MAX_TEAMS &&
     candidate.teams.every((team) => team && typeof team.id === "string" && typeof team.name === "string" && typeof team.seed === "number") &&
     Array.isArray(candidate.matches) && candidate.matches.every((match) => match && typeof match.id === "string" &&
       ["single", "winners", "losers", "final"].includes(match.section) && typeof match.round === "number" && typeof match.index === "number" &&
@@ -369,7 +370,7 @@ function isTournament(value: unknown): value is Tournament {
 function isGroupStage(value: unknown): value is GroupStage {
   if (!value || typeof value !== "object") return false;
   const stage = value as Partial<GroupStage>;
-  if (typeof stage.groupCount !== "number" || stage.groupCount < 2 || stage.groupCount > 8 ||
+  if (typeof stage.groupCount !== "number" || stage.groupCount < 2 || stage.groupCount > MAX_TEAMS / 2 ||
     (stage.qualifiersPerGroup !== 1 && stage.qualifiersPerGroup !== 2) ||
     !Array.isArray(stage.groups) || stage.groups.length !== stage.groupCount ||
     !stage.groups.every((group) => Array.isArray(group) && group.length >= 2 && group.every((id) => typeof id === "string")) ||
